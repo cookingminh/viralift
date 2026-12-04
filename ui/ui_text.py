@@ -115,6 +115,7 @@ UI_TEXT = {
         ),
         "multi_saved": "Saved references",
         "multi_saved_placeholder": "Pick saved references",
+        "multi_option": "{id} · {virus} · {genes} genes",
         "multi_upload": "Or upload GenBank files",
         "multi_main": "Main reference (A)",
         "multi_main_help": (

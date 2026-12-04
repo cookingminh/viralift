@@ -222,7 +222,11 @@ def _render_multi_picker(query_key: Optional[str], query_virus: Optional[VirusMa
         picked = st.multiselect(
             _t("multi_saved"),
             list(by_id),
-            format_func=lambda value: _reference_label(by_id[value]),
+            # Accession first: a chip is cut short, and the virus is the same for all.
+            format_func=lambda value: _t(
+                "multi_option", id=value, virus=by_id[value].get("virus_name") or _t("unknown_virus"),
+                genes=by_id[value].get("genes", 0),
+            ),
             key="multi_saved",
             placeholder=_t("multi_saved_placeholder"),
             max_selections=MAX_REFERENCES,
