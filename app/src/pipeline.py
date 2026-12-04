@@ -6,6 +6,7 @@ from Bio.SeqRecord import SeqRecord
 from app.src.features.annotation_strategy import get_strategy, reference_levels
 from app.src.features.direct_extractor import direct_extract_with_alias
 from app.src.features.multi_ref import (
+    SWITCH_MARGIN,
     LiftFn,
     Reference,
     ReferenceChoice,
@@ -47,6 +48,9 @@ class PipelineConfig:
     # where the annotation fails (app/src/lifting/annotation_check.py). Off by
     # default for the same reason; the UI turns it on.
     check_annotations: bool = False
+    # Several references only: how much better another reference must fit a
+    # record to be used instead of an earlier one (multi_ref.SWITCH_MARGIN).
+    switch_margin: float = SWITCH_MARGIN
 
 
 @dataclass
@@ -338,7 +342,7 @@ def run_pipeline_multi(
                     annotation_fit(ref.label, genes, proteins[ref.label], cfg.min_coverage, cfg.min_identity)
                     for ref in references
                 ]
-                chosen = choose(fits) or primary.label
+                chosen = choose(fits, cfg.switch_margin) or primary.label
                 choice = ReferenceChoice(query_record.id, chosen, fits, "annotation" if genes else "default")
                 features, added = _process_annotated(
                     query_record, query_feature_type, references, chosen, alias_lookup, proteins, lifts, cfg,
@@ -370,7 +374,7 @@ def run_pipeline_multi(
                     lift_fit(ref.label, per_reference[ref.label], ref.features, len(query_record.seq))
                     for ref in references if ref.label in per_reference
                 ]
-                chosen = choose(fits)
+                chosen = choose(fits, cfg.switch_margin)
                 features, added = add_from_other_references(per_reference[chosen], per_reference, fits, chosen)
                 choice = ReferenceChoice(query_record.id, chosen, fits, "tblastn", added)
                 result.lifted_count += 1

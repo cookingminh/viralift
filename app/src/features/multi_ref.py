@@ -23,7 +23,17 @@
 #     annotation check then compares like with like.
 # Unlike counting passing genes, this does not favour a reference that simply
 # has more genes (a RefSeq that also annotates nested anchC and pr), and a
-# reference that loses a gene pays for it. Ties keep the earlier reference.
+# reference that loses a gene pays for it.
+#
+# A record keeps the main reference unless another fits it clearly better
+# (SWITCH_MARGIN): the earliest reference whose fit is within the margin of
+# the best is used. References a point or two apart lift a record alike, and
+# switching between them on that noise would only hand records the other
+# reference's boundary conventions at random. Measured on JEV (AF315119 +
+# NC_001437, 98.9% identical, five boundaries drawn differently): choosing the
+# strictly closest put 28 of 43 records on the RefSeq on fit differences of
+# 0.002-0.01 and placed 72.8% of the genes the records annotate correctly;
+# the main reference alone places 85.7% (validation/units/11_multi_reference).
 #
 # Genes the chosen reference does not have but another reference does are
 # added from that reference when the record carries them: annotated genes are
@@ -52,6 +62,10 @@ LETTERS = "ABCD"
 LONG_PROTEIN_AA = 1500
 # Fits closer than this count as a tie (the earlier reference wins).
 FIT_TIE = 1e-4
+# Another reference is used only when it fits a record by more than this
+# better than an earlier one (fit points, 0-1; about one point per 1% protein
+# identity). See the header and validation/units/11_multi_reference.
+SWITCH_MARGIN = 0.02
 # A record whose closest reference is below this protein identity (%) is far
 # from every reference: a closer reference would likely lift it better.
 FAR_IDENTITY_PCT = 85.0
@@ -251,9 +265,18 @@ class ReferenceChoice:
 
     @property
     def margin(self) -> Optional[float]:
-        """How much closer the chosen reference is than the next best (fit points, 0-1)."""
+        """How much closer the chosen reference is than the next best (fit
+        points, 0-1); negative when an earlier reference was kept although
+        another fit slightly better (under SWITCH_MARGIN)."""
         chosen, other = self.fit_of(self.chosen), self.runner_up
         return None if chosen is None or other is None else chosen.fit - other.fit
+
+    @property
+    def kept_over(self) -> Optional[ReferenceFit]:
+        """The reference that fit better than the chosen one but not by
+        enough to switch to it (None when the chosen one fit best)."""
+        chosen, other = self.fit_of(self.chosen), self.runner_up
+        return other if chosen is not None and other is not None and other.fit > chosen.fit + FIT_TIE else None
 
 
 def _protein_aa(feature: Dict) -> int:
@@ -349,13 +372,16 @@ def annotation_fit(
     )
 
 
-def choose(fits: Sequence[ReferenceFit]) -> Optional[str]:
-    """The closest reference; on a tie (within FIT_TIE) the earlier one."""
-    best: Optional[ReferenceFit] = None
-    for fit in fits:
-        if best is None or fit.fit > best.fit + FIT_TIE:
-            best = fit
-    return best.label if best else None
+def choose(fits: Sequence[ReferenceFit], margin: float = SWITCH_MARGIN) -> Optional[str]:
+    """The earliest reference (the main one first) whose fit is within
+    `margin` of the best fit: another reference only when it is clearly
+    closer. With margin 0, the closest reference, ties (FIT_TIE) to the
+    earlier one."""
+    if not fits:
+        return None
+    best = max(fit.fit for fit in fits)
+    slack = max(margin, FIT_TIE)
+    return next(fit.label for fit in fits if fit.fit >= best - slack)
 
 
 def add_from_other_references(

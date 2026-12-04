@@ -18,6 +18,7 @@ from Bio.SeqRecord import SeqRecord
 from app.src.features import multi_ref
 from app.src.features.multi_ref import (
     Reference,
+    ReferenceChoice,
     ReferenceFit,
     add_from_other_references,
     annotation_fit,
@@ -153,6 +154,33 @@ def test_ties_keep_the_earlier_reference():
     b = ReferenceFit("B", 0.9 + multi_ref.FIT_TIE / 2, 5, 5, 90.0, "tblastn")
     assert choose([a, b]) == "A"
     assert choose([b, a]) == "B"
+
+
+def test_the_main_reference_is_kept_unless_another_fits_clearly_better():
+    # JEV: a record 0.6 points closer to the RefSeq stays on the main
+    # reference; one 5 points closer (another serotype, say) switches.
+    a = ReferenceFit("A", 0.900, 10, 10, 90.0, "tblastn")
+    near = ReferenceFit("B", 0.906, 10, 10, 90.6, "tblastn")
+    far = ReferenceFit("B", 0.950, 10, 10, 95.0, "tblastn")
+    assert choose([a, near]) == "A"
+    assert choose([a, far]) == "B"
+    assert choose([a, near], margin=0) == "B"
+    choice = ReferenceChoice("r", choose([a, near]), [a, near])
+    assert choice.kept_over is near and choice.margin < 0
+    assert ReferenceChoice("r", "B", [a, far]).kept_over is None
+
+
+def test_of_several_close_references_the_earliest_is_used():
+    # B and C both fit clearly better than A; C is best by less than the
+    # margin, so B, the earlier, is used.
+    fits = [
+        ReferenceFit("A", 0.800, 10, 10, 80.0, "tblastn"),
+        ReferenceFit("B", 0.830, 10, 10, 83.0, "tblastn"),
+        ReferenceFit("C", 0.845, 10, 10, 84.5, "tblastn"),
+    ]
+    assert choose(fits) == "B"
+    assert choose(fits, margin=0) == "C"
+    assert choose([]) is None
 
 
 def test_genes_only_another_reference_found_are_added_closest_first():
