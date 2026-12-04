@@ -79,6 +79,13 @@ def _commit_from_dotgit() -> str:
         return ""
 
 
+def porcelain_paths(status: str) -> List[str]:
+    """Paths in `git status --porcelain` output ("XY path" per line). _cmd
+    strips the output, which takes the leading space of a first " M path"
+    line, so the two status columns are not cut by position."""
+    return sorted(line[2:].strip() for line in status.splitlines() if line.strip())
+
+
 def environment_manifest() -> Dict:
     import Bio
     tblastn = _cmd(["tblastn", "-version"]).splitlines()
@@ -93,7 +100,7 @@ def environment_manifest() -> Dict:
     return {
         "commit": commit,
         "dirty": bool(dirty_files) if has_git else None,
-        "dirty_files": sorted(line[3:] for line in dirty_files.splitlines()),
+        "dirty_files": porcelain_paths(dirty_files),
         "alias_configs": _config_fingerprints(),
         "python": platform.python_version(),
         "platform": platform.platform(),
