@@ -14,6 +14,7 @@
 # row replaces the annotation and keeps the annotation alongside, so a reader
 # can see both and switch back. Annotated coordinates are never edited.
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from Bio import Align
@@ -94,11 +95,16 @@ def _align(protein: str, target: str) -> Optional[ProteinMatch]:
     )
 
 
+@lru_cache(maxsize=1024)
 def match_reference(sequence: str, target: str) -> Optional[ProteinMatch]:
     """Align the annotated nucleotide sequence to the reference protein.
 
     The annotation's own frame (0) is tried first; the other two only when it
     does not give a clean match, e.g. a partial CDS starting mid-codon.
+
+    Cached: a multi-reference run aligns each annotated gene to every
+    reference to pick the closest one, and the check that follows then reuses
+    the alignment against the chosen reference.
     """
     best = _align(_translate(sequence, 0), target)
     if best and best.coverage >= 0.5 and best.identity >= 0.5:
@@ -215,10 +221,13 @@ def check_annotations(
         if feature.method == "direct" and feature.status == "ok" and feature.name in index_of:
             feature, matches[i] = check_feature(feature, ref_proteins, min_coverage, min_identity)
         checked.append(feature)
+    # Only the genes checked here: a multi-reference run checks a record's
+    # genes against each reference in turn, and a gene checked against an
+    # earlier reference is not one of this reference's to replace.
     failing = [
-        i for i, f in enumerate(checked)
-        if f.annotation_check and f.status not in PASS_STATUSES
-        and worth_searching(f, matches.get(i), len(ref_proteins.get(f.name, "")), record_length)
+        i for i in matches
+        if checked[i].annotation_check and checked[i].status not in PASS_STATUSES
+        and worth_searching(checked[i], matches[i], len(ref_proteins.get(checked[i].name, "")), record_length)
     ]
     if not failing:
         return checked

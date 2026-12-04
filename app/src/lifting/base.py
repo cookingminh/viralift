@@ -108,6 +108,11 @@ class LiftedFeature:
     best_match: Optional[str] = None
     annotation: Optional["LiftedFeature"] = None
 
+    # Multi-reference runs only (app/src/features/multi_ref.py): the label of
+    # the reference this row's reference coordinates and protein come from.
+    # None in a single-reference run, so its output is unchanged.
+    reference: Optional[str] = None
+
     def to_dict(self) -> dict:
         return {
             "name": self.name,
