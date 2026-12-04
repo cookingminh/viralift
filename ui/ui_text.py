@@ -226,6 +226,31 @@ UI_TEXT = {
             "boundaries it gets."
         ),
         "choice_default_note": "No annotated gene could be compared, so the record uses the main reference.",
+        "affinity_title": "Gene by gene",
+        "affinity_sub": "which reference each gene looks most like",
+        "affinity_gene": "{gene} +{points}",
+        "affinity_split": (
+            "This record's genes do not agree: {genes}. The run still used {chosen} for all of them, "
+            "so no coordinate changed."
+        ),
+        "affinity_split_genes": "{genes} look most like {label}",
+        "affinity_why": (
+            "A record can look like two references at once: it may be a recombinant, a file that mixes "
+            "two genomes, or simply a gene the references happen to differ on. This is a pointer to the "
+            "genes worth checking, not a recombination test."
+        ),
+        "affinity_elsewhere": (
+            "{genes} look more like {other} than like {chosen}, the reference this record used."
+        ),
+        "affinity_elsewhere_one": (
+            "{genes} looks more like {other} than like {chosen}, the reference this record used."
+        ),
+        "affinity_help": (
+            "Protein identity of each gene against every reference, from the alignments already made to "
+            "choose the record's reference. A gene is only called closer to one reference when it beats "
+            "the next by at least {points} point and {residues} amino acids, so single residues on short "
+            "genes do not count."
+        ),
         "choice_fit_help": (
             "Fit, 0-100: the share of the reference's genes found on the record, weighted by protein "
             "length, coverage and identity. Genes outside a partial record do not count."
@@ -359,6 +384,14 @@ UI_TEXT = {
         "refs_kept_one": (
             "1 record kept {main} although another reference fit it up to {margin} points better: "
             "too little to change how a record lifts. Its Why this reference shows the fits."
+        ),
+        "refs_split": (
+            "{count} records have genes that look most like a reference the record did not use. "
+            "Open one and read Gene by gene: a capsid or envelope gene that points elsewhere is worth a look."
+        ),
+        "refs_split_one": (
+            "1 record has genes that look most like a reference it did not use. "
+            "Open it and read Gene by gene: a capsid or envelope gene that points elsewhere is worth a look."
         ),
         "refs_compare": "How the references differ",
         "refs_far_open": "Open a far record on the map",

@@ -756,6 +756,13 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; text-wrap: balance; }
 .vl-fit-tag { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--vl-primary-text); background: var(--vl-primary-soft); border-radius: 999px; padding: 0.05rem 0.45rem; }
 .vl-fit-note { font-size: 0.78rem; color: var(--vl-muted); margin-top: 0.15rem; }
 
+/* which reference each gene looks most like (marking only) */
+.vl-affs { display: grid; gap: 0.3rem; margin: 0 0 0.9rem; max-width: 44rem; }
+.vl-aff { display: grid; grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr); gap: 0.6rem; align-items: baseline; font-size: 0.82rem; }
+.vl-aff-genes { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.vl-aff-gene { font-family: var(--vl-mono); font-size: 0.74rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--vl-surface-2); border: 1px solid var(--vl-border); color: var(--vl-text); }
+.vl-aff.is-chosen .vl-aff-gene { background: transparent; color: var(--vl-muted); }
+
 /* records far from every reference, as pills */
 .vl-pills { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.3rem 0 0.6rem; }
 .vl-pill { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.55rem; border-radius: 999px; background: var(--vl-surface-2); border: 1px solid var(--vl-border); font-family: var(--vl-mono); font-size: 0.74rem; color: var(--vl-text); }

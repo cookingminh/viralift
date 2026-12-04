@@ -1106,6 +1106,10 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
                           on_click=_step_record, args=(steps, 1), disabled=len(steps) < 2)
         if own is not None and record_id in choices:
             st.html(multi_reference.choice_html(choices[record_id], letters))
+            # Only records with a gene pointing elsewhere have anything to show.
+            affinities = multi_reference.affinity_html(choices[record_id], letters)
+            if affinities:
+                st.html(affinities)
         attention = [query_id for query_id in context["attention"] if query_id != record_id]
         if attention:
             st.pills(
@@ -1554,6 +1558,10 @@ def _render_references_card(total_records: int) -> None:
                 main=" / ".join(sorted(letters.get(label, label) for label in kept)),
                 margin=f"{SWITCH_MARGIN * 100:g}",
             ))
+        # Records whose genes look most like a reference they did not use.
+        split_count = sum(1 for choice in choices.values() if choice.elsewhere)
+        if split_count:
+            st.caption(_tn("refs_split", split_count, count=f"{split_count:,}"))
         if boundary:
             _render_callout(
                 _tn("refs_boundary", len(boundary), count=len(boundary), genes=html.escape(", ".join(boundary))),

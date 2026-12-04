@@ -332,3 +332,59 @@ def test_results_count_the_records_that_kept_the_main_reference(ped_multi_run):
     at.run()
     _assert_clean(at)
     assert any("1 record kept A although another reference fit it up to 2 points better" in c.value for c in at.caption)
+
+
+# ── which reference each gene looks most like ───────────────────────────
+
+def _split_choice(record_id, chosen, a="AF315119.1", b="NC_001437.1"):
+    """A record whose capsid looks like B and whose Lpro looks like A."""
+    from app.src.features.multi_ref import GeneAffinity, ReferenceChoice, ReferenceFit
+
+    return ReferenceChoice(
+        record_id, chosen,
+        [ReferenceFit(a, 0.9, 10, 10, 90.0, "tblastn"), ReferenceFit(b, 0.91, 10, 10, 91.0, "tblastn")],
+        "tblastn",
+        affinities=[
+            GeneAffinity("Lpro", {a: 99.0, b: 92.0}, 200),
+            GeneAffinity("VP1", {a: 70.0, b: 95.0}, 210),
+        ],
+    )
+
+
+def test_gene_by_gene_names_the_genes_that_point_at_another_reference():
+    from ui.multi_reference import affinity_html
+
+    letters = {"AF315119.1": "A", "NC_001437.1": "B"}
+    page = affinity_html(_split_choice("r", "AF315119.1"), letters)
+    assert "Gene by gene" in page
+    assert "VP1 +25" in page and "Lpro +7" in page
+    # The gene that disagrees with the reference the record used is named.
+    assert "VP1 looks more like B than like A, the reference this record used." in page
+    # A split record says what it can and cannot mean.
+    assert "not a recombination test" in page
+
+
+def test_gene_by_gene_is_silent_when_every_gene_agrees():
+    from app.src.features.multi_ref import GeneAffinity, ReferenceChoice
+    from ui.multi_reference import affinity_html
+
+    letters = {"AF315119.1": "A", "NC_001437.1": "B"}
+    agreed = ReferenceChoice("r", "NC_001437.1", [], "tblastn", affinities=[
+        GeneAffinity("VP1", {"AF315119.1": 70.0, "NC_001437.1": 95.0}, 210),
+    ])
+    assert affinity_html(agreed, letters) == ""
+
+
+@requires_sample_data
+def test_results_count_the_records_whose_genes_point_elsewhere(ped_multi_run):
+    record_id = ped_multi_run["all_results"][0][0]
+    a, b = (ref.label for ref in ped_multi_run["references"])
+    choices = dict(ped_multi_run["reference_choices"])
+    choices[record_id] = _split_choice(record_id, a, a=a, b=b)
+    at = _app(stage="results", **{**ped_multi_run, "reference_choices": choices})
+    at.run()
+    _assert_clean(at)
+    assert any(
+        "1 record has genes that look most like a reference it did not use" in c.value
+        for c in at.caption
+    )

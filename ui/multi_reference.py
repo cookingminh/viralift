@@ -12,6 +12,8 @@ import streamlit as st
 
 from app.src.features.multi_ref import (
     FAR_IDENTITY_PCT,
+    MIN_LEAN_POINTS,
+    MIN_LEAN_RESIDUES,
     SWITCH_MARGIN,
     Reference,
     ReferenceChoice,
@@ -336,6 +338,49 @@ def choice_html(choice: ReferenceChoice, letters: Dict[str, str]) -> str:
     return (
         f"<div class='vl-fits' title='{_esc(_t('choice_fit_help'))}'><div class='vl-fits-head'>{_esc(_t('choice_title'))}"
         f"<span class='vl-faint'> · {_esc(basis)}</span></div>{''.join(rows)}{note}</div>"
+    )
+
+
+def affinity_html(choice: ReferenceChoice, letters: Dict[str, str]) -> str:
+    """Which reference each gene of one record looks most like.
+
+    Only shown when some gene points away from the reference the record used:
+    with one reference per record that is the whole of what this adds.
+    Marking only, as the note says: the coordinates are the run's.
+    """
+    if choice is None or not choice.elsewhere:
+        return ""
+    chosen_letter = letters.get(choice.chosen, "?")
+    rows = []
+    for label, genes in choice.leaning.items():
+        by_name = {a.name: a for a in choice.affinities}
+        named = " ".join(
+            f"<span class='vl-aff-gene'>"
+            f"{_esc(_t('affinity_gene', gene=name, points=f'{by_name[name].gap:.0f}'))}</span>"
+            for name in genes
+        )
+        rows.append(
+            f"<div class='vl-aff{' is-chosen' if label == choice.chosen else ''}'>"
+            f"{name_html(letters.get(label, '?'), label)}"
+            f"<span class='vl-aff-genes'>{named}</span></div>"
+        )
+    elsewhere = _tn(
+        "affinity_elsewhere",
+        len(choice.elsewhere),
+        genes=_join([a.name for a in choice.elsewhere]),
+        other=_join(sorted({letters.get(a.closest, '?') for a in choice.elsewhere})),
+        chosen=chosen_letter,
+    )
+    note = _t("affinity_why") if choice.is_split else ""
+    help_text = _t("affinity_help", points=f"{MIN_LEAN_POINTS:g}", residues=MIN_LEAN_RESIDUES)
+    return (
+        f"<div class='vl-affs' title='{_esc(help_text)}'>"
+        f"<div class='vl-fits-head'>{_esc(_t('affinity_title'))}"
+        f"<span class='vl-faint'> · {_esc(_t('affinity_sub'))}</span></div>"
+        f"{''.join(rows)}"
+        f"<div class='vl-fit-note'>{_esc(elsewhere)}"
+        + (f" {_esc(note)}" if note else "")
+        + "</div></div>"
     )
 
 
