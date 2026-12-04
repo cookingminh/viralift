@@ -69,6 +69,14 @@ SWITCH_MARGIN = 0.02
 # A record whose closest reference is below this protein identity (%) is far
 # from every reference: a closer reference would likely lift it better.
 FAR_IDENTITY_PCT = 85.0
+# A gene counts as looking like one reference rather than the others only when
+# it beats the runner-up by both margins. Measured over the 3,159 genes of
+# validation unit 11: the median gene sits 0.0 points from its runner-up and
+# ordinary variation reaches 1-2 points, so a point alone says little; and
+# identity is a percentage, so on FMDV 2A (18 aa) one residue is 5.6 points,
+# which is why the residue floor is there as well.
+MIN_LEAN_POINTS = 1.0
+MIN_LEAN_RESIDUES = 3
 
 
 @dataclass
@@ -254,9 +262,31 @@ class ReferenceChoice:
     fits: List[ReferenceFit] = field(default_factory=list)   # run order
     basis: str = "tblastn"
     added: int = 0                  # genes taken from the other references
+    # Marking only (see "which reference each gene looks most like"): never
+    # read when placing a gene.
+    affinities: List["GeneAffinity"] = field(default_factory=list)
 
     def fit_of(self, label: Optional[str]) -> Optional[ReferenceFit]:
         return next((fit for fit in self.fits if fit.label == label), None)
+
+    @property
+    def leaning(self) -> Dict[str, List[str]]:
+        """{reference label: the genes that look most like it}."""
+        return leaning_genes(self.affinities)
+
+    @property
+    def is_split(self) -> bool:
+        """Genes of this record look most like different references: worth a
+        look, not a finding (a mixed-up file, a recombinant, or a gene whose
+        references simply differ there)."""
+        return len(self.leaning) > 1
+
+    @property
+    def elsewhere(self) -> List["GeneAffinity"]:
+        """The genes that look most like a reference the record did not use,
+        the clearest first."""
+        other = [a for a in self.affinities if a.leans and a.closest != self.chosen]
+        return sorted(other, key=lambda a: -a.gap)
 
     @property
     def runner_up(self) -> Optional[ReferenceFit]:
@@ -405,6 +435,136 @@ def add_from_other_references(
             have.add(row.name)
             added.append(row)
     return rows + added, len(added)
+
+
+# ── which reference each gene looks most like ───────────────────────────
+#
+# The choice above is one reference per record. A record can still be a
+# mixture: in FMDV the capsid decides the serotype while the non-structural
+# proteins are alike across serotypes, and PRRSV recombines around its
+# structural genes. Both show up here as genes of one record looking most
+# like different references.
+#
+# This layer only marks. Every gene keeps the coordinates it already had,
+# from the reference the record was processed against, whatever it says;
+# nothing downstream reads it. It costs nothing to compute: the tblastn path
+# reuses the lifts already run for the choice, and the annotated path reuses
+# match_reference's cached alignments.
+#
+# It is not a recombination test. Identity to two reference genomes is weak
+# evidence on its own; a real call needs a sliding window over an alignment
+# of many genomes with bootstrap support (RDP, SimPlot). Read it as a pointer
+# to the genes worth looking at.
+
+@dataclass(frozen=True)
+class GeneAffinity:
+    """How identical one gene of a record is to each reference's protein."""
+    name: str
+    identities: Dict[str, float]    # reference label -> % identity, 0-100
+    aa: int                         # protein length the gap is counted over
+
+    @property
+    def ranked(self) -> List[Tuple[str, float]]:
+        """References, the most identical first; ties keep run order."""
+        order = {label: i for i, label in enumerate(self.identities)}
+        return sorted(self.identities.items(), key=lambda kv: (-kv[1], order[kv[0]]))
+
+    @property
+    def closest(self) -> Optional[str]:
+        return self.ranked[0][0] if self.identities else None
+
+    @property
+    def gap(self) -> float:
+        """Points of identity between the closest reference and the next."""
+        ranked = self.ranked
+        return ranked[0][1] - ranked[1][1] if len(ranked) > 1 else 0.0
+
+    @property
+    def residues(self) -> float:
+        """The gap as amino acids of the gene's protein."""
+        return self.gap / 100 * self.aa
+
+    @property
+    def leans(self) -> bool:
+        """The gene looks like one reference rather than the others, by more
+        than the noise of either measure (MIN_LEAN_POINTS/RESIDUES)."""
+        return (
+            len(self.identities) > 1
+            and self.gap >= MIN_LEAN_POINTS
+            and self.residues >= MIN_LEAN_RESIDUES
+        )
+
+
+def _affinity(name: str, identities: Dict[str, float], aa: int) -> Optional[GeneAffinity]:
+    """One gene's affinity, or None when fewer than two references place it."""
+    if len(identities) < 2 or aa <= 0:
+        return None
+    return GeneAffinity(name=name, identities=identities, aa=aa)
+
+
+def lift_affinities(per_reference: Dict[str, Sequence[LiftedFeature]]) -> List[GeneAffinity]:
+    """Per gene, how identical the record is to each reference, from the
+    tblastn lifts already run to choose between them.
+
+    A gene is compared only where at least two references placed it. The
+    length the gap is counted over is the shortest the references give it,
+    so references that draw a gene differently (JEV NS1, 415 vs 352 aa) are
+    held to the stricter residue floor.
+    """
+    identities: Dict[str, Dict[str, float]] = {}
+    lengths: Dict[str, List[int]] = {}
+    for label, rows in per_reference.items():
+        for row in rows:
+            if row.status not in PASS_STATUSES or row.identity is None:
+                continue
+            if row.query_start is None or row.query_end is None:
+                continue
+            identities.setdefault(row.name, {})[label] = float(row.identity)
+            lengths.setdefault(row.name, []).append((int(row.query_end) - int(row.query_start) + 1) // 3)
+    found = (_affinity(name, per_label, min(lengths[name])) for name, per_label in identities.items())
+    return [affinity for affinity in found if affinity is not None]
+
+
+def annotation_affinities(
+    genes: Sequence[LiftedFeature],
+    proteins: Dict[str, Dict[str, str]],
+) -> List[GeneAffinity]:
+    """The same, for a record read from its own annotation: each annotated
+    gene aligned to every reference's protein of that name.
+
+    `proteins` is the run's {reference label: {gene: protein}}. The
+    alignments are match_reference's, already computed and cached by
+    annotation_fit, so this adds no alignment work.
+    """
+    affinities: List[GeneAffinity] = []
+    for row in genes:
+        if not row.sequence:
+            continue
+        identities: Dict[str, float] = {}
+        aligned: List[int] = []
+        for label, by_name in proteins.items():
+            target = by_name.get(row.name)
+            if not target:
+                continue
+            match = match_reference(row.sequence, target)
+            if match is None:
+                continue
+            identities[label] = round(float(match.identity) * 100, 1)
+            aligned.append(int(match.aligned_aa))
+        affinity = _affinity(row.name, identities, min(aligned) if aligned else 0)
+        if affinity is not None:
+            affinities.append(affinity)
+    return affinities
+
+
+def leaning_genes(affinities: Sequence[GeneAffinity]) -> Dict[str, List[str]]:
+    """{reference label: the genes that look most like it}, for the genes
+    that lean clearly. Run order of the references, gene order within."""
+    leaning: Dict[str, List[str]] = {}
+    for affinity in affinities:
+        if affinity.leans and affinity.closest is not None:
+            leaning.setdefault(affinity.closest, []).append(affinity.name)
+    return leaning
 
 
 # ── run summary ─────────────────────────────────────────────────────────

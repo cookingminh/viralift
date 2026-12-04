@@ -22,8 +22,11 @@ from app.src.features.multi_ref import (
     ReferenceFit,
     add_from_other_references,
     annotation_fit,
+    annotation_affinities,
     choose,
     gene_order,
+    leaning_genes,
+    lift_affinities,
     lift_fit,
     merged_features,
     reference_set_problems,
@@ -459,3 +462,118 @@ def test_cli_refuses_an_extra_reference_of_another_virus(tmp_path):
     )
     with pytest.raises(ValueError, match="must be the same virus"):
         main_multi(args, tmp_path)
+
+
+# ── which reference each gene looks most like ───────────────────────────
+
+def _affinities(**per_reference):
+    """lift_affinities over {label: [(gene, identity, aa), ...]}."""
+    return {
+        a.name: a
+        for a in lift_affinities({
+            label: [
+                _row(name, identity=identity, query=(1, aa * 3))
+                for name, identity, aa in genes
+            ]
+            for label, genes in per_reference.items()
+        })
+    }
+
+
+def test_a_gene_looks_most_like_the_reference_it_is_most_identical_to():
+    found = _affinities(
+        A=[("VP1", 70.0, 210), ("3D", 98.0, 470)],
+        B=[("VP1", 95.0, 210), ("3D", 97.5, 470)],
+    )
+    assert found["VP1"].closest == "B" and found["VP1"].leans
+    assert found["VP1"].gap == pytest.approx(25.0)
+    assert found["VP1"].residues == pytest.approx(52.5)
+    # 3D is half a point apart: the record's genes do not disagree about it.
+    assert found["3D"].closest == "A" and not found["3D"].leans
+
+
+def test_a_gene_only_one_reference_places_has_nothing_to_compare():
+    found = _affinities(A=[("ORF5a", 99.0, 50)], B=[])
+    assert found == {}
+
+
+def test_one_residue_on_a_short_protein_is_not_a_lean():
+    # FMDV 2A is 18 aa, so a single residue is 5.6 points: over the point
+    # floor, under the residue floor.
+    found = _affinities(A=[("2A", 94.4, 18)], B=[("2A", 100.0, 18)])
+    assert found["2A"].closest == "B"
+    assert found["2A"].gap == pytest.approx(5.6)
+    assert found["2A"].residues == pytest.approx(1.0, abs=0.01)
+    assert not found["2A"].leans
+
+
+def test_many_residues_but_a_fraction_of_a_point_is_not_a_lean():
+    # A 4,000 aa replicase 0.5 points apart is 20 residues: the other way round.
+    found = _affinities(A=[("ORF1a", 99.0, 4000)], B=[("ORF1a", 99.5, 4000)])
+    assert found["ORF1a"].residues == pytest.approx(20.0)
+    assert not found["ORF1a"].leans
+
+
+def test_a_record_is_split_when_its_genes_point_at_different_references():
+    rows = {
+        "A": [_row("VP1", identity=70.0, query=(1, 630)), _row("Lpro", identity=99.0, query=(1, 600))],
+        "B": [_row("VP1", identity=95.0, query=(1, 630)), _row("Lpro", identity=92.0, query=(1, 600))],
+    }
+    choice = ReferenceChoice("rec", "A", [], "tblastn", affinities=lift_affinities(rows))
+    assert choice.is_split
+    assert choice.leaning == {"B": ["VP1"], "A": ["Lpro"]}
+    # The capsid points elsewhere than the reference the record was run against.
+    assert [a.name for a in choice.elsewhere] == ["VP1"]
+
+
+def test_a_record_whose_genes_agree_is_not_split():
+    rows = {
+        "A": [_row("VP1", identity=70.0, query=(1, 630)), _row("Lpro", identity=80.0, query=(1, 600))],
+        "B": [_row("VP1", identity=95.0, query=(1, 630)), _row("Lpro", identity=99.0, query=(1, 600))],
+    }
+    choice = ReferenceChoice("rec", "B", [], "tblastn", affinities=lift_affinities(rows))
+    assert not choice.is_split
+    assert leaning_genes(choice.affinities) == {"B": ["VP1", "Lpro"]}
+    assert choice.elsewhere == []
+
+
+def test_the_gap_is_counted_over_the_shorter_of_two_gene_lengths():
+    # JEV NS1 is 352 aa in one reference and 415 in the other; the stricter
+    # length decides whether the gap clears the residue floor.
+    found = _affinities(A=[("NS1", 98.0, 352)], B=[("NS1", 99.0, 415)])
+    assert found["NS1"].aa == 352
+    assert found["NS1"].residues == pytest.approx(3.52)
+
+
+def _gene_nt(reference, name):
+    """The nucleotide sequence of one gene of a reference."""
+    feature = next(f for f in reference.features if f["name"] == name)
+    return str(reference.record.seq[int(feature["start"]) - 1:int(feature["end"])])
+
+
+def test_an_annotated_record_that_mixes_two_references_is_split(corpus):
+    # G1 copied from reference A, G2 from reference B: the record's own
+    # annotation, aligned to both references, points two ways.
+    ref_a, ref_b = corpus["A"], corpus["B"]
+    proteins = {
+        ref.label: reference_proteins(
+            ref.features, lambda feature, record=ref.record: translate_feature(feature, record),
+        )
+        for ref in (ref_a, ref_b)
+    }
+    genes = [
+        _row("G1", method="direct", query=(1, 360)),
+        _row("G2", method="direct", query=(1, 270)),
+    ]
+    genes = [
+        replace(genes[0], sequence=_gene_nt(ref_a, "G1")),
+        replace(genes[1], sequence=_gene_nt(ref_b, "G2")),
+    ]
+    found = {a.name: a for a in annotation_affinities(genes, proteins)}
+    assert found["G1"].closest == ref_a.label and found["G1"].leans
+    assert found["G2"].closest == ref_b.label and found["G2"].leans
+    choice = ReferenceChoice("mosaic", ref_a.label, [], "annotation",
+                             affinities=list(found.values()))
+    assert choice.is_split
+    assert choice.leaning == {ref_a.label: ["G1"], ref_b.label: ["G2"]}
+    assert [a.name for a in choice.elsewhere] == ["G2"]

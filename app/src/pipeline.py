@@ -12,10 +12,12 @@ from app.src.features.multi_ref import (
     ReferenceChoice,
     add_from_other_references,
     annotated_genes,
+    annotation_affinities,
     annotation_fit,
     choose,
     coordinate_offset,
     gene_owners,
+    lift_affinities,
     lift_fit,
     merged_features,
     ordered,
@@ -343,7 +345,10 @@ def run_pipeline_multi(
                     for ref in references
                 ]
                 chosen = choose(fits, cfg.switch_margin) or primary.label
-                choice = ReferenceChoice(query_record.id, chosen, fits, "annotation" if genes else "default")
+                choice = ReferenceChoice(
+                    query_record.id, chosen, fits, "annotation" if genes else "default",
+                    affinities=annotation_affinities(genes, proteins),
+                )
                 features, added = _process_annotated(
                     query_record, query_feature_type, references, chosen, alias_lookup, proteins, lifts, cfg,
                 )
@@ -376,7 +381,10 @@ def run_pipeline_multi(
                 ]
                 chosen = choose(fits, cfg.switch_margin)
                 features, added = add_from_other_references(per_reference[chosen], per_reference, fits, chosen)
-                choice = ReferenceChoice(query_record.id, chosen, fits, "tblastn", added)
+                choice = ReferenceChoice(
+                    query_record.id, chosen, fits, "tblastn", added,
+                    affinities=lift_affinities(per_reference),
+                )
                 result.lifted_count += 1
         except Exception as exc:
             if not cfg.catch_record_errors:
