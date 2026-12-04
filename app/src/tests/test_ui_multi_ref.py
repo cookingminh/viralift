@@ -259,3 +259,21 @@ def test_one_reference_tsv_has_no_reference_column():
         sequence="ATG", coverage=1.0, status="ok", method="tblastn",
     )
     assert "reference" not in _results_to_df([("Q", [row])]).columns
+
+
+@requires_sample_data
+def test_a_gene_from_another_reference_says_so(ped_multi_run):
+    import dataclasses
+
+    # PEDV's two references share every gene, so mark one row as taken from
+    # the reference the record did not choose, as a JEV run would.
+    record_id, features = ped_multi_run["all_results"][0]
+    chosen = ped_multi_run["reference_choices"][record_id].chosen
+    other = next(ref.label for ref in ped_multi_run["references"] if ref.label != chosen)
+    index = next(i for i, f in enumerate(features) if f.query_start is not None)
+    moved = dataclasses.replace(features[index], reference=other)
+    all_results = [(record_id, features[:index] + [moved] + features[index + 1:])] + ped_multi_run["all_results"][1:]
+    at = _app(stage="results", map_record=record_id, map_gene=moved.name, **{**ped_multi_run, "all_results": all_results})
+    at.run()
+    _assert_clean(at)
+    assert "comes from reference" in _page_html(at)

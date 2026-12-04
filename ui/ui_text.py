@@ -413,6 +413,7 @@ UI_TEXT = {
         "map_tone_absent": "Not in sequence",
         "map_focus_ref": "reference {start}–{end} · {length} nt",
         "map_focus_median": "median placed length {length} nt",
+        "map_focus_by_ref": "by reference used: {lengths}",
         "map_export_gene": "Export {gene} · {count}",
         "map_close_focus": "Close",
         "map_focus_check": "{count} record(s) to check for this gene:",

@@ -893,10 +893,10 @@ def _render_gene_focus(gene: str, display_results: Results, ref: Dict, label_of)
             if f.query_start is not None and f.query_end is not None and f.status in GOOD_STATUSES and f.reference:
                 by_ref.setdefault(f.reference, []).append(f.query_end - f.query_start + 1)
         if len(by_ref) > 1:
-            facts.append(" · ".join(
+            facts.append(_t("map_focus_by_ref", lengths=" · ".join(
                 f"{letters.get(label, '?')} {sorted(values)[len(values) // 2]:,} nt"
                 for label, values in sorted(by_ref.items(), key=lambda item: letters.get(item[0], "?"))
-            ))
+            )))
     chips = "".join(
         f"<span class='vl-badge tone-{'neutral' if tone == 'absent' else tone}'>{html.escape(_t(f'map_tone_{tone}'))} · {tones[tone]:,}</span> "
         for tone in ("ok", "info", "warn", "danger", "neutral", "absent") if tones[tone]
