@@ -115,6 +115,30 @@ run from drifting to a worse reference, but it cannot correct a worse main one: 
 should be the one whose gene boundaries the output should follow. The Setup screen pre-selects the
 virus's default reference as main for that reason.
 
+**7. Choosing a reference per gene, instead of per record, does not help.** The same lifts scored
+with every gene taken from the reference most identical to *that gene*
+(`per_gene_choice.py --run <run>`, over the genes every reference placed and the record annotates):
+
+| dataset | genes | per record (ships) | per gene | per gene, +margin | ceiling | records split |
+|---|---|---|---|---|---|---|
+| `fmd_multi` | 1,158 | 99.83% | 99.83% | 99.83% | 99.83% | 22/97 |
+| `jev_multi` | 425 | 85.88% | 76.00% | 83.53% | 95.53% | 2/43 |
+| `ped_multi` | 490 | 99.80% | 99.80% | 99.80% | 99.80% | 0/96 |
+| `prrs_multi` | 796 | 99.75% | 99.75% | 99.75% | 99.75% | 38/100 |
+
+JEV loses either way, for the reason the margin exists: AF315119 and NC_001437 cut NS1/NS2A and
+NS4A/2K/NS4B differently, so taking NS1 from one and NS2A from the other overlaps or gaps them by
+189 nt. On the other three nothing moves, because tblastn places a gene correctly from a more
+distant reference anyway. (These percentages use a smaller denominator than the table above, which
+counts a gene no reference placed as a miss.)
+
+**8. Genes of one record do point at different references, and where biology says they should.**
+With the shipped floors (1 point and 3 residues), FMDV AY687333.1, an Asia 1 record, has VP1 +21,
+VP3 +16 and VP2 +12 points to the Asia 1 reference and Lpro +2 to the O one: the capsid carries the
+serotype while the non-structural proteins do not. PRRSV splits 38 of 100 records around its
+structural genes, PEDV none. The UI reports this per record (*Gene by gene*) without changing a
+coordinate; it is a pointer to genes worth checking, not a recombination test.
+
 **Cost.** Each reference's lift took as long as a one-reference run (PEDV 162 s, PRRSV 171 s, FMDV
 164 s, JEV 73 s per reference for these sets), so N references cost N times the tblastn time for
 unannotated records.

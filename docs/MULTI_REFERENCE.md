@@ -96,6 +96,38 @@ Every row carries `reference` = the label of the reference its reference
 coordinates and protein come from. The TSV adds a `reference` column only in a
 run with several references.
 
+## Which reference each gene looks most like
+
+One reference is chosen per record, but a record can look like two: in FMDV
+the capsid decides the serotype while the non-structural proteins are alike
+across serotypes, and PRRSV recombines around its structural genes.
+
+`GeneAffinity` holds, per gene, the protein identity against every reference
+that placed it. The gene is called closer to one reference only when it beats
+the runner-up by both `MIN_LEAN_POINTS` (1.0) and `MIN_LEAN_RESIDUES` (3).
+Both floors are needed: over the 3,159 genes of validation unit 11 the median
+gene sits 0.0 points from its runner-up and ordinary variation reaches 1-2
+points, while identity is a percentage, so on FMDV 2A (18 aa) a single residue
+is 5.6 points. The gap is counted over the shorter length the references give
+the gene, so a reference that draws it longer does not buy residues.
+
+`ReferenceChoice.leaning` is {reference: its genes}, `elsewhere` the genes
+pointing away from the reference the record used, and `is_split` says the
+genes point at more than one reference. Example, FMDV AY687333.1 (Asia 1) run
+against O + Asia 1 + A references: VP1 +21, VP3 +16 and VP2 +12 points to the
+Asia 1 reference it used, Lpro +2 to the O one.
+
+This layer only marks, and nothing downstream reads it: every gene keeps the
+coordinates it already had, from the reference the record was processed
+against. It costs no alignment, reusing the lifts (unannotated) and
+`match_reference`'s cached alignments (annotated).
+
+It is not a recombination test. Identity to two genomes is weak evidence on
+its own; a real call needs a sliding window over an alignment of many genomes
+with bootstrap support (RDP, SimPlot). Read it as a pointer to the genes worth
+checking: a recombinant, a file that mixes two genomes, or a gene the
+references simply differ on all look the same here.
+
 ## How two references differ
 
 `compare_references` aligns each pair of same-named proteins and classifies
@@ -191,6 +223,13 @@ far from all of them.
 
 - At most four references; one virus, one feature level, one alias config.
 - A record uses one reference for its boundaries; genes are not mixed per gene
-  by fit (only genes the chosen reference lacks come from another).
+  by fit (only genes the chosen reference lacks come from another). Scored on
+  validation unit 11, choosing per gene was worse on JEV (83.53% against
+  85.88%, and 76.00% with no margin) and changed nothing on FMD, PED and PRRS,
+  because two references that cut a gene differently would hand neighbouring
+  genes conflicting boundaries, and tblastn already places a gene correctly
+  from a more distant reference. Re-run it over a run folder with
+  `validation/units/11_multi_reference/per_gene_choice.py`. Which reference
+  each gene looks most like is still reported, as marking.
 - Review names' position check uses the main reference, plus the genes only
   another reference has.

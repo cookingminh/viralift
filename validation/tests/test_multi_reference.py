@@ -2,6 +2,8 @@
 Scoring of the multi_reference task (valkit/multi_reference.py), pinned.
 BLAST-free: lifted rows are built by hand. Coordinates are 1-based inclusive.
 """
+from pathlib import Path
+
 from app.src.lifting.base import LiftedFeature
 
 from validation.valkit.multi_reference import (
@@ -79,3 +81,20 @@ def test_tally_counts_truth_pairs_and_limits_to_genes():
     shared = tally(pairs, correct, configs, {"NS1"})
     assert shared[single("A")]["total"] == 1 and shared[single("A")]["pct"] == 100.0
     assert tally(pairs, correct, configs, set())[SEVERAL] == {"total": 0, "correct": 0, "pct": None}
+
+
+def test_per_gene_choice_reads_the_reference_order_from_the_run(tmp_path):
+    """The analysis script takes A, B, C from the run's own configurations.tsv."""
+    import csv
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "units" / "11_multi_reference"))
+    import per_gene_choice
+
+    folder = tmp_path / "ds"
+    folder.mkdir()
+    with (folder / "configurations.tsv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle, delimiter="\t")
+        writer.writerow(["configuration"])
+        for name in ["single FIRST.1", "single SECOND.1", "several", "best per record"]:
+            writer.writerow([name])
+    assert per_gene_choice._references(folder) == ["FIRST.1", "SECOND.1"]
