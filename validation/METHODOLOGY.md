@@ -168,3 +168,27 @@ only the scoring did:
 
 The methodology above (codon exemption / codon-off, truth-anchored `R ∩ truth` denominator, real
 imported lift) is what makes the numbers correct and comparable.
+
+---
+
+## 10. Several references (`units/11_multi_reference`)
+
+A run with several references is scored with the rules above, on the same truth, plus:
+
+- **One lift, several readings.** Each record is lifted with tblastn against every reference
+  once (annotation stripped, kept as the truth), and those lifts are scored as each single
+  reference, as the shipped several-reference run (`run_pipeline_multi`, main reference unless
+  another fits clearly better), as the strictly closest reference, and as the best single
+  reference per record (the ceiling for any per-record choice). Differences between them come
+  from the choice alone, never from BLAST.
+- **Two denominators.** *Shared*: (record, gene) pairs for genes every reference has, the
+  like-for-like measure of boundaries and lift. *All*: pairs for genes any reference has; a
+  configuration whose reference lacks the gene scores a miss, so what extra references add shows
+  up here. Genes placed that the record does not annotate are counted apart
+  (`extra_predictions`), never as errors.
+- **Codon check per row.** Each row is held to the codon check of the reference it came from.
+- **References are not queries.** A query record that is one of the references (same accession)
+  is left out; it would be its own perfect match.
+- **Choice quality.** Over the records where the references score differently ("decisive"),
+  how often the chosen reference is among the best-scoring ones; the same for the annotated
+  path, which chooses by annotation fit rather than by a lift.

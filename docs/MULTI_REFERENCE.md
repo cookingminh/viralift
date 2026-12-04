@@ -1,9 +1,10 @@
 # Several references
 
 A run can use 2-4 reference genomes of one virus instead of one. Each query
-record is then processed with the reference closest to it, and a gene only one
-reference has is still found. It is meant for query sets that span genotypes or
-lineages one reference does not represent well.
+record is processed with the main reference, or with another one when that one
+fits the record clearly better, and a gene only one reference has is still
+found. It is meant for query sets that span genotypes or lineages one reference
+does not represent well.
 
 A one-reference run is unchanged: same code path (`run_pipeline`), same TSV,
 byte for byte.
@@ -19,8 +20,9 @@ byte for byte.
 
 ## The references
 
-The first reference is the **main** one (A). It wins ties, sets the gene order
-and is used for a record nothing can be compared for. In the UI each reference
+The first reference is the **main** one (A). A record keeps it unless another
+reference fits clearly better; it sets the gene order and is used for a record
+nothing can be compared for. In the UI each reference
 has a letter (A-D) and a colour; the letter is always printed, so the colour is
 never the only cue.
 
@@ -58,9 +60,19 @@ dominate the weight and are slow to align). The record is then handled exactly
 as `run_pipeline` would with that reference (lift missing genes, annotation
 check).
 
-Fits within 0.0001 are a tie and go to the earlier reference. Each record's
-`ReferenceChoice` keeps every reference's fit, the basis (`tblastn`,
-`annotation`, `default`) and how many genes came from other references.
+**The margin.** A record uses the earliest reference, the main one first, whose
+fit is within `SWITCH_MARGIN` (0.02, about 2% protein identity) of the best
+fit. References a point apart lift a record alike, so switching between them
+on that difference would only hand records the other reference's boundary
+conventions at random. The validation measured exactly that on JEV (below):
+with the strictly closest reference, 28 of 43 records moved to the RefSeq on
+fit differences of 0.002-0.01 and the run got worse than the main reference
+alone. `PipelineConfig.switch_margin = 0` gives the strictly closest reference
+(ties within 0.0001 to the earlier one).
+
+Each record's `ReferenceChoice` keeps every reference's fit, the basis
+(`tblastn`, `annotation`, `default`), how many genes came from other references
+and, in `kept_over`, a reference that fit better but not by the margin.
 
 ## Genes only another reference has
 
@@ -100,6 +112,35 @@ of the record's own reference. With JEV's two references, a record closer to
 AF315119 gets a 1,245 nt NS1, one closer to NC_001437 a 1,056 nt NS1. If the
 output must be uniform, use references that agree on the boundaries, or one.
 
+## Validation
+
+`python -m validation.valkit.runner multi_reference` lifts every record of four
+annotated query sets against every reference, with the annotation stripped and
+kept as the truth, and scores the same lifts as each single reference, as the
+shipped run, as the strictly closest reference and as the best reference per
+record (`validation/units/11_multi_reference/README.md`, METHODOLOGY.md §10).
+Run `20261204T084758Z_f01828f`, % of annotated genes placed correctly, genes
+every reference has:
+
+| Query | Main alone | Several (shipped) | Strictly closest | Best per record |
+|---|---|---|---|---|
+| JEV, 43 (AF315119 + NC_001437) | 85.68 | 85.68 | 72.77 | 92.25 |
+| FMDV, 97 (O + Asia 1 + A) | 99.83 | 99.83 | 99.83 | 99.83 |
+| PEDV, 96 (two PEDV, 95-100% identical) | 99.80 | 99.80 | 99.80 | 99.80 |
+| PRRSV, 100 (VR-2332 + a VR-2332-like genome) | 99.75 | 99.75 | 99.75 | 99.75 |
+
+- The shipped run places exactly the genes the main reference places, record
+  for record, on all four; the strictly closest reference loses 13 points on
+  JEV, which is why the margin exists.
+- FMDV: every Asia 1 and serotype A record went to its serotype's reference;
+  identity to the reference used rose to 97-99%, accuracy was already 99.83%.
+- Genes only another reference has are added to every record (JEV anchC, pr,
+  M, NS1', 2K; PRRSV ORF5a), right where a record annotates them, and otherwise
+  more than the record's annotation names.
+- JEV's per-record ceiling (92.25%) is out of reach of any sequence-based
+  choice: it is the annotation convention. The annotated path, which compares
+  the record's own proteins, picks the best reference for 41 of 43 records.
+
 ## Cost
 
 Unannotated records are lifted against every reference: about N times the
@@ -113,12 +154,16 @@ per reference.
 - **Setup**: *One reference / Several references*. Pick saved references (the
   query's virus's are pre-selected) and/or upload them, choose the main one.
   The comparison card shows the references, the stacked map, the pair in
-  numbers, what the differences mean for the run, and a gene-by-gene table
-  (with three or more: protein identity between every two, and a pair picker).
+  numbers, what the differences mean for the run (including, for two references
+  closer than the switch margin, that unannotated records will almost all keep
+  the main one), and a gene-by-gene table (with three or more: protein identity
+  between every two, and a pair picker).
 - **Results**: *References used* (records per reference, median identity,
-  boundary warning, records far from every reference — under 85% protein
-  identity to the closest), the comparison again, a reference filter and a
-  *closest call* sort on the map, *Why this reference* per record, genes from
+  boundary warning, how many records kept the main reference over a slightly
+  closer one, records far from every reference — under 85% protein identity to
+  the closest), the comparison again, a reference filter and a *closest call*
+  sort on the map, *Why this reference* per record (with the reason when the
+  main one was kept), genes from
   another reference marked with its letter, `reference` in the TSV and as a
   FASTA name field.
 

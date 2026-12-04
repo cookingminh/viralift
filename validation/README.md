@@ -6,7 +6,7 @@ How the tool is validated, and how to re-run every number. Scoring rules are in
 
 Two questions, kept apart:
 
-1. **How good is ViraLift's own engine?** (`units/02_lifting_accuracy`, `07`, `08`, `09`, `10`)
+1. **How good is ViraLift's own engine?** (`units/02_lifting_accuracy`, `07`, `08`, `09`, `10`, `11`)
 2. **How does it compare with other engines?** (`units/04_engine_comparison`, `units/05_tool_comparison`)
 
 ## Layout
@@ -76,6 +76,7 @@ to the data, and ends with an auto-generated summary.
 | `08_failure_attribution` | tool error vs annotation problem, with evidence per case | **migrated**: `valkit/attribution.py` + `failure_attribution.ipynb` reading a run folder |
 | `09_recovery_unannotated` | annotating records with no annotation | legacy |
 | `10_pipeline_end_to_end` | the shipped pipeline, routing included | runner task `pipeline_end_to_end`; notebook legacy |
+| `11_multi_reference` | do several references lift better than one, and is the right one picked per record | runner task `multi_reference`; results in the unit's README |
 
 "Legacy" notebooks still run: they import `validation._shared.validation_utils`, which now
 re-exports `valkit`, so their numbers come from the same code as the migrated unit.

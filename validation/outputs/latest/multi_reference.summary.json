@@ -1,0 +1,639 @@
+{
+  "run_id": "20261204T084758Z_f01828f_cleanconfig_multi_reference",
+  "task": "multi_reference",
+  "commit": "f01828f",
+  "dirty": true,
+  "label": "cleanconfig",
+  "tblastn": "tblastn: 2.17.0+",
+  "python": "3.13.5",
+  "biopython": "1.86",
+  "alias_configs": {
+    "fmdv_alias.json": "d5c40d6e7f64",
+    "jev_alias.json": "3f763e255992",
+    "porcine_epidemic_diarrhea_virus_alias.json": "30d4550171da",
+    "prrsv_alias.gold_frozen_20260725.json": "b695fab5569d",
+    "prrsv_alias.json": "78834b3f679c",
+    "virus_alias_registry.json": "9f1cf81f0584"
+  },
+  "datasets": {
+    "ped_multi": {
+      "virus": "PEDV",
+      "references": [
+        {
+          "letter": "A",
+          "label": "PZ105934.1",
+          "genes": 7,
+          "length": 28038,
+          "feature_type": "CDS"
+        },
+        {
+          "letter": "B",
+          "label": "PV974486.1",
+          "genes": 7,
+          "length": 28381,
+          "feature_type": "CDS"
+        }
+      ],
+      "records": {
+        "query": 100,
+        "scored": 96,
+        "left_out_as_references": [
+          "PV974486.1",
+          "PZ105934.1"
+        ],
+        "without_truth": 2
+      },
+      "shared_genes": [
+        "ORF1a",
+        "ORF1b",
+        "S",
+        "ORF3",
+        "E",
+        "M",
+        "N"
+      ],
+      "configurations": {
+        "single PZ105934.1": {
+          "shared_total": 491,
+          "shared_correct": 490,
+          "shared_pct": 99.8,
+          "all_total": 491,
+          "all_correct": 490,
+          "all_pct": 99.8,
+          "median_identity": 98.8,
+          "far_records": 0,
+          "extra_predictions": 179
+        },
+        "single PV974486.1": {
+          "shared_total": 491,
+          "shared_correct": 490,
+          "shared_pct": 99.8,
+          "all_total": 491,
+          "all_correct": 490,
+          "all_pct": 99.8,
+          "median_identity": 98.5,
+          "far_records": 0,
+          "extra_predictions": 179
+        },
+        "several": {
+          "shared_total": 491,
+          "shared_correct": 490,
+          "shared_pct": 99.8,
+          "all_total": 491,
+          "all_correct": 490,
+          "all_pct": 99.8,
+          "median_identity": 98.8,
+          "far_records": 0,
+          "extra_predictions": 179
+        },
+        "several, closest": {
+          "shared_total": 491,
+          "shared_correct": 490,
+          "shared_pct": 99.8,
+          "all_total": 491,
+          "all_correct": 490,
+          "all_pct": 99.8,
+          "median_identity": 98.9,
+          "far_records": 0,
+          "extra_predictions": 179
+        },
+        "best per record": {
+          "shared_total": 491,
+          "shared_correct": 490,
+          "shared_pct": 99.8,
+          "all_total": 491,
+          "all_correct": 490,
+          "all_pct": 99.8,
+          "median_identity": null,
+          "far_records": null,
+          "extra_predictions": 179
+        }
+      },
+      "per_gene_group": {},
+      "choice": {
+        "switch_margin": 0.02,
+        "records_per_reference": {
+          "A": 96
+        },
+        "records_per_reference_closest": {
+          "B": 15,
+          "A": 81
+        },
+        "decisive_records": 0,
+        "chosen_is_best": 0,
+        "closest_is_best": 0,
+        "annotation_decisive_records": 0,
+        "annotation_is_best": 0,
+        "annotation_closest_is_best": 0,
+        "annotation_agrees_with_tblastn": 96,
+        "annotation_records": 96,
+        "by_organism": {
+          "Porcine epidemic diarrhea virus": {
+            "A": 96
+          }
+        }
+      },
+      "genes_from_other_references": 0,
+      "errors": 0,
+      "seconds": {
+        "lift_per_reference": {
+          "A": 161.8,
+          "B": 162.1
+        },
+        "total": 330.1
+      }
+    },
+    "prrs_multi": {
+      "virus": "PRRSV",
+      "references": [
+        {
+          "letter": "A",
+          "label": "PQ623173.1",
+          "genes": 9,
+          "length": 15412,
+          "feature_type": "CDS"
+        },
+        {
+          "letter": "B",
+          "label": "MT746146.1",
+          "genes": 10,
+          "length": 15411,
+          "feature_type": "CDS"
+        }
+      ],
+      "records": {
+        "query": 100,
+        "scored": 100,
+        "left_out_as_references": [],
+        "without_truth": 0
+      },
+      "shared_genes": [
+        "ORF1a",
+        "ORF1b",
+        "ORF2a",
+        "ORF2b",
+        "ORF3",
+        "ORF4",
+        "ORF5",
+        "ORF6",
+        "ORF7"
+      ],
+      "configurations": {
+        "single PQ623173.1": {
+          "shared_total": 796,
+          "shared_correct": 794,
+          "shared_pct": 99.75,
+          "all_total": 796,
+          "all_correct": 794,
+          "all_pct": 99.75,
+          "median_identity": 90.0,
+          "far_records": 4,
+          "extra_predictions": 103
+        },
+        "single MT746146.1": {
+          "shared_total": 796,
+          "shared_correct": 794,
+          "shared_pct": 99.75,
+          "all_total": 796,
+          "all_correct": 794,
+          "all_pct": 99.75,
+          "median_identity": 90.0,
+          "far_records": 4,
+          "extra_predictions": 203
+        },
+        "several": {
+          "shared_total": 796,
+          "shared_correct": 794,
+          "shared_pct": 99.75,
+          "all_total": 796,
+          "all_correct": 794,
+          "all_pct": 99.75,
+          "median_identity": 90.0,
+          "far_records": 4,
+          "extra_predictions": 203
+        },
+        "several, closest": {
+          "shared_total": 796,
+          "shared_correct": 794,
+          "shared_pct": 99.75,
+          "all_total": 796,
+          "all_correct": 794,
+          "all_pct": 99.75,
+          "median_identity": 90.0,
+          "far_records": 4,
+          "extra_predictions": 203
+        },
+        "best per record": {
+          "shared_total": 796,
+          "shared_correct": 794,
+          "shared_pct": 99.75,
+          "all_total": 796,
+          "all_correct": 794,
+          "all_pct": 99.75,
+          "median_identity": null,
+          "far_records": null,
+          "extra_predictions": 103
+        }
+      },
+      "per_gene_group": {},
+      "choice": {
+        "switch_margin": 0.02,
+        "records_per_reference": {
+          "A": 100
+        },
+        "records_per_reference_closest": {
+          "A": 49,
+          "B": 51
+        },
+        "decisive_records": 0,
+        "chosen_is_best": 0,
+        "closest_is_best": 0,
+        "annotation_decisive_records": 0,
+        "annotation_is_best": 0,
+        "annotation_closest_is_best": 0,
+        "annotation_agrees_with_tblastn": 100,
+        "annotation_records": 100,
+        "by_organism": {
+          "PRRSV HB-1(sh)/2002": {
+            "A": 1
+          },
+          "PRRSV HB-2(sh)/2002": {
+            "A": 1
+          },
+          "PRRSV HN1": {
+            "A": 1
+          },
+          "Porcine reproductive and respiratory syndrome virus": {
+            "A": 97
+          }
+        }
+      },
+      "genes_from_other_references": 100,
+      "errors": 0,
+      "seconds": {
+        "lift_per_reference": {
+          "A": 171.6,
+          "B": 171.0
+        },
+        "total": 354.9
+      }
+    },
+    "fmd_multi": {
+      "virus": "FMDV",
+      "references": [
+        {
+          "letter": "A",
+          "label": "FJ175661.1",
+          "genes": 12,
+          "length": 8287,
+          "feature_type": "mat_peptide"
+        },
+        {
+          "letter": "B",
+          "label": "MF782478.1",
+          "genes": 12,
+          "length": 8198,
+          "feature_type": "mat_peptide"
+        },
+        {
+          "letter": "C",
+          "label": "OK318508.1",
+          "genes": 12,
+          "length": 8182,
+          "feature_type": "mat_peptide"
+        }
+      ],
+      "records": {
+        "query": 100,
+        "scored": 97,
+        "left_out_as_references": [
+          "FJ175661.1"
+        ],
+        "without_truth": 2
+      },
+      "shared_genes": [
+        "Lpro",
+        "VP4",
+        "VP2",
+        "VP3",
+        "VP1",
+        "2A",
+        "2B",
+        "2C",
+        "3A",
+        "3B",
+        "3Cpro",
+        "3Dpol"
+      ],
+      "configurations": {
+        "single FJ175661.1": {
+          "shared_total": 1159,
+          "shared_correct": 1157,
+          "shared_pct": 99.83,
+          "all_total": 1159,
+          "all_correct": 1157,
+          "all_pct": 99.83,
+          "median_identity": 94.5,
+          "far_records": 5,
+          "extra_predictions": 4
+        },
+        "single MF782478.1": {
+          "shared_total": 1159,
+          "shared_correct": 1157,
+          "shared_pct": 99.83,
+          "all_total": 1159,
+          "all_correct": 1157,
+          "all_pct": 99.83,
+          "median_identity": 92.7,
+          "far_records": 5,
+          "extra_predictions": 4
+        },
+        "single OK318508.1": {
+          "shared_total": 1159,
+          "shared_correct": 1157,
+          "shared_pct": 99.83,
+          "all_total": 1159,
+          "all_correct": 1157,
+          "all_pct": 99.83,
+          "median_identity": 91.2,
+          "far_records": 5,
+          "extra_predictions": 4
+        },
+        "several": {
+          "shared_total": 1159,
+          "shared_correct": 1157,
+          "shared_pct": 99.83,
+          "all_total": 1159,
+          "all_correct": 1157,
+          "all_pct": 99.83,
+          "median_identity": 97.5,
+          "far_records": 5,
+          "extra_predictions": 4
+        },
+        "several, closest": {
+          "shared_total": 1159,
+          "shared_correct": 1157,
+          "shared_pct": 99.83,
+          "all_total": 1159,
+          "all_correct": 1157,
+          "all_pct": 99.83,
+          "median_identity": 97.5,
+          "far_records": 5,
+          "extra_predictions": 4
+        },
+        "best per record": {
+          "shared_total": 1159,
+          "shared_correct": 1157,
+          "shared_pct": 99.83,
+          "all_total": 1159,
+          "all_correct": 1157,
+          "all_pct": 99.83,
+          "median_identity": null,
+          "far_records": null,
+          "extra_predictions": 4
+        }
+      },
+      "per_gene_group": {},
+      "choice": {
+        "switch_margin": 0.02,
+        "records_per_reference": {
+          "B": 29,
+          "A": 58,
+          "C": 10
+        },
+        "records_per_reference_closest": {
+          "B": 30,
+          "A": 57,
+          "C": 10
+        },
+        "decisive_records": 0,
+        "chosen_is_best": 0,
+        "closest_is_best": 0,
+        "annotation_decisive_records": 0,
+        "annotation_is_best": 0,
+        "annotation_closest_is_best": 0,
+        "annotation_agrees_with_tblastn": 97,
+        "annotation_records": 97,
+        "by_organism": {
+          "Foot and mouth disease virus C": {
+            "A": 2
+          },
+          "Foot-and-mouth disease virus": {
+            "A": 1
+          },
+          "Foot-and-mouth disease virus A": {
+            "C": 10
+          },
+          "Foot-and-mouth disease virus Asia 1": {
+            "B": 29
+          },
+          "Foot-and-mouth disease virus O": {
+            "A": 50
+          },
+          "Foot-and-mouth disease virus SAT 1": {
+            "A": 4
+          },
+          "Foot-and-mouth disease virus SAT 3": {
+            "A": 1
+          }
+        }
+      },
+      "genes_from_other_references": 0,
+      "errors": 0,
+      "seconds": {
+        "lift_per_reference": {
+          "A": 164.3,
+          "B": 163.6,
+          "C": 164.1
+        },
+        "total": 497.5
+      }
+    },
+    "jev_multi": {
+      "virus": "JEV",
+      "references": [
+        {
+          "letter": "A",
+          "label": "AF315119.1",
+          "genes": 10,
+          "length": 10976,
+          "feature_type": "mat_peptide"
+        },
+        {
+          "letter": "B",
+          "label": "NC_001437.1",
+          "genes": 15,
+          "length": 10976,
+          "feature_type": "mat_peptide"
+        }
+      ],
+      "records": {
+        "query": 44,
+        "scored": 43,
+        "left_out_as_references": [
+          "NC_001437.1"
+        ],
+        "without_truth": 0
+      },
+      "shared_genes": [
+        "C",
+        "prM",
+        "E",
+        "NS1",
+        "NS2A",
+        "NS2B",
+        "NS3",
+        "NS4A",
+        "NS4B",
+        "NS5"
+      ],
+      "configurations": {
+        "single AF315119.1": {
+          "shared_total": 426,
+          "shared_correct": 365,
+          "shared_pct": 85.68,
+          "all_total": 436,
+          "all_correct": 365,
+          "all_pct": 83.72,
+          "median_identity": 98.2,
+          "far_records": 0,
+          "extra_predictions": 4
+        },
+        "single NC_001437.1": {
+          "shared_total": 426,
+          "shared_correct": 251,
+          "shared_pct": 58.92,
+          "all_total": 436,
+          "all_correct": 259,
+          "all_pct": 59.4,
+          "median_identity": 98.8,
+          "far_records": 0,
+          "extra_predictions": 208
+        },
+        "several": {
+          "shared_total": 426,
+          "shared_correct": 365,
+          "shared_pct": 85.68,
+          "all_total": 436,
+          "all_correct": 373,
+          "all_pct": 85.55,
+          "median_identity": 98.2,
+          "far_records": 0,
+          "extra_predictions": 208
+        },
+        "several, closest": {
+          "shared_total": 426,
+          "shared_correct": 310,
+          "shared_pct": 72.77,
+          "all_total": 436,
+          "all_correct": 318,
+          "all_pct": 72.94,
+          "median_identity": 99.1,
+          "far_records": 0,
+          "extra_predictions": 208
+        },
+        "best per record": {
+          "shared_total": 426,
+          "shared_correct": 393,
+          "shared_pct": 92.25,
+          "all_total": 436,
+          "all_correct": 400,
+          "all_pct": 91.74,
+          "median_identity": null,
+          "far_records": null,
+          "extra_predictions": 51
+        }
+      },
+      "per_gene_group": {
+        "boundary_agreed": {
+          "genes": "C prM E NS2B NS3 NS5",
+          "single AF315119.1": {
+            "total": 255,
+            "correct": 251,
+            "pct": 98.43
+          },
+          "single NC_001437.1": {
+            "total": 255,
+            "correct": 211,
+            "pct": 82.75
+          },
+          "several": {
+            "total": 255,
+            "correct": 251,
+            "pct": 98.43
+          },
+          "several, closest": {
+            "total": 255,
+            "correct": 224,
+            "pct": 87.84
+          },
+          "best per record": {
+            "total": 255,
+            "correct": 243,
+            "pct": 95.29
+          }
+        },
+        "boundary_split": {
+          "genes": "NS1 NS2A NS4A NS4B",
+          "single AF315119.1": {
+            "total": 171,
+            "correct": 114,
+            "pct": 66.67
+          },
+          "single NC_001437.1": {
+            "total": 171,
+            "correct": 40,
+            "pct": 23.39
+          },
+          "several": {
+            "total": 171,
+            "correct": 114,
+            "pct": 66.67
+          },
+          "several, closest": {
+            "total": 171,
+            "correct": 86,
+            "pct": 50.29
+          },
+          "best per record": {
+            "total": 171,
+            "correct": 150,
+            "pct": 87.72
+          }
+        }
+      },
+      "choice": {
+        "switch_margin": 0.02,
+        "records_per_reference": {
+          "A": 43
+        },
+        "records_per_reference_closest": {
+          "B": 28,
+          "A": 15
+        },
+        "decisive_records": 43,
+        "chosen_is_best": 32,
+        "closest_is_best": 24,
+        "annotation_decisive_records": 43,
+        "annotation_is_best": 41,
+        "annotation_closest_is_best": 40,
+        "annotation_agrees_with_tblastn": 30,
+        "annotation_records": 43,
+        "by_organism": {
+          "Japanese encephalitis virus": {
+            "A": 43
+          }
+        }
+      },
+      "genes_from_other_references": 214,
+      "errors": 0,
+      "seconds": {
+        "lift_per_reference": {
+          "A": 72.0,
+          "B": 73.2
+        },
+        "total": 147.4
+      }
+    }
+  }
+}

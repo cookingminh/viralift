@@ -4,7 +4,7 @@ does it pick the right reference for each record? (units/11_multi_reference)
 
 For a dataset that declares more than one reference, every scored record is
 lifted with tblastn against every reference once, and the same lifts are
-scored four ways on the same truth:
+scored these ways on the same truth:
 
     single <ref>      every record from that one reference (run_pipeline's lift)
     several           run_pipeline_multi as shipped: the main reference unless
@@ -22,14 +22,15 @@ best, i.e. against the reference whose lift reproduces the record's own
 annotation.
 
 Two denominators, both (record, gene) pairs where the record's truth has the
-gene (METHODOLOGY.md §9):
+gene (METHODOLOGY.md §10):
 
     shared   genes every reference has: like-for-like boundary and lift quality
     all      genes any reference has: a gene a configuration cannot name counts
              as missed, so what several references add shows up here
 
 A record that is itself one of the references is left out: it would be its own
-perfect match. Scoring rules (IoU >= 0.90 or both ends within 6 bp, codon check
+perfect match. So is a second record with an id already seen (lifts are cached
+by id). Scoring rules (IoU >= 0.90 or both ends within 6 bp, codon check
 where the gene's own reference is a clean CDS) are lifting_accuracy's,
 unchanged.
 """
@@ -38,14 +39,12 @@ from __future__ import annotations
 import time
 from collections import Counter, defaultdict
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
-from statistics import median
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 from Bio.SeqRecord import SeqRecord
-
-from dataclasses import replace
 
 from app.src.features.multi_ref import (
     FAR_IDENTITY_PCT, SWITCH_MARGIN, Reference, fit_by_reference, gene_order, letter, load_references,
@@ -169,10 +168,13 @@ def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
     }
 
     reference_ids = {_accession(ref.label) for ref in references}
-    records, truths, excluded, without_truth = [], {}, [], 0
+    records, truths, excluded, duplicates, without_truth = [], {}, [], [], 0
     for record in load_genbank_records(Path(ds["query"])):
         if _accession(record.id) in reference_ids:
             excluded.append(record.id)
+            continue
+        if record.id in truths:
+            duplicates.append(record.id)
             continue
         truth, _ = parse_validation_truth_features(record, main.alias_lookup, main.feature_type, union, ds["virus"])
         truth = [f for f in truth if f["name"] in set(order)]
@@ -350,8 +352,9 @@ def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
              "feature_type": r.feature_type}
             for r in references
         ],
-        "records": {"query": len(records) + len(excluded) + without_truth, "scored": len(records),
-                    "left_out_as_references": excluded, "without_truth": without_truth},
+        "records": {"query": len(records) + len(excluded) + len(duplicates) + without_truth,
+                    "scored": len(records), "left_out_as_references": excluded,
+                    "left_out_as_duplicate_ids": duplicates, "without_truth": without_truth},
         "shared_genes": sorted(shared, key=order.index),
         "configurations": {row["configuration"]: {k: v for k, v in row.items() if k != "configuration"} for row in config_rows},
         "per_gene_group": groups,
