@@ -117,6 +117,8 @@ Once a reference is chosen, **What this reference will look for** draws its gene
 
 If the tool recognises the virus, the pipeline continues. If it cannot recognise the virus, the UI moves to the review / new-alias-config stage.
 
+**Several references.** Switch the reference card to *Several references* to run with 2-4 references of one virus: each record is processed with the reference closest to it, and genes only one reference has are still found. The saved references of the query's virus are pre-selected; choose the main one (it sets the gene order and wins ties). **Your references and how they differ** then shows, before the run, which genes the references cut at different places (a record gets the boundaries of its own reference), which genes only one has, and whether a reference is nearly identical to another. Unannotated records are lifted against every reference, so the run takes about that many times longer. Details: `docs/MULTI_REFERENCE.md`.
+
 ### 2. Virus review
 
 Shown only when the reference matches no keyword in the registry.
@@ -477,6 +479,18 @@ venv/bin/python -m app.src.main \
   --output output/ped_run \
   --alias-config app/config/porcine_epidemic_diarrhea_virus_alias.json
 ```
+
+### Several references
+
+```bash
+venv/bin/python -m app.src.main \
+  --reference app/data/JEV/JEV_ref_AF315119.gb \
+  --extra-reference app/data/JEV/JEV_ref_NC_001437_refseq.gb \
+  --query app/data/JEV/JEV_annotated.gb \
+  --output output/jev_two_refs
+```
+
+`--reference` is the main one; repeat `--extra-reference` for up to three more of the same virus. The TSV gains a `reference` column, and `reference_report.txt` says how the references differ and which records chose each.
 
 ### Raise the coverage threshold
 

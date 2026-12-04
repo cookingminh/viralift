@@ -32,6 +32,8 @@ app/src/
 ├── features/
 │   ├── annotation_strategy.py  select feature type; decide direct vs tblastn
 │   ├── ref_loader.py           orchestrate reference preparation
+│   ├── multi_ref.py            several references: fit, choosing a record's reference, genes from the others (docs/MULTI_REFERENCE.md)
+│   ├── reference_compare.py    how two references differ, gene by gene (identity, boundaries, genes only one has)
 │   └── direct_extractor.py     extract + rename annotated features (no alignment)
 ├── alias/
 │   ├── alias_registry.py       auto-detect the right alias config for a virus
@@ -51,6 +53,7 @@ app/src/
 ui/
 ├── streamlit_app.py            top-level state machine / router
 ├── genome_map.py               genome map data + mount (one st.components.v2 component; drawing in genome_map.js / .css)
+├── multi_reference.py          several references: reference cards, comparison panel, "why this reference"
 └── stages/
     ├── upload.py, resolve.py, running.py, results.py   the 4 core stages described below
     ├── bootstrap_alias.py      alternate stage for a virus with no alias config yet (see "LLM-Assisted Alias Review")
@@ -483,6 +486,12 @@ Run health tiles and the status bar, then two stateful tabs: **Genome map** (ope
 Export:
 - **TSV** — with canonical names or raw names
 - **FASTA** — genes picked on the reference bar or its chips, with Select all / Unselect all (`fasta_genes`, plain session state, so the choice survives switching tabs), quality filters (min coverage/identity, include/exclude rescued), one file per gene or combined
+
+### Several references
+
+Setup's *Several references* switch (`ref_mode`) replaces the reference picker with a multiselect of saved references, an uploader for more and the main-reference choice. `_reference_set()` loads them (cached per file and alias config), lends the first recognised alias config to the others, and lists what stops them being used together; the comparison card (`multi_reference.render_comparison`) shows how they differ before the run. On Continue the references are read afresh into `st.session_state.references` (main first); `ref_record` / `ref_features` / `ref_feature_type` mirror the main one, so the single-reference paths keep working. A new alias config renames every reference (`services._rename_references`).
+
+The run calls `run_pipeline_multi` and keeps `reference_choices` and `reference_errors`. In Results, `_record_reference(query_id)` is the reference a record used: gene presence, record placement, the record map and *Check with tblastn* use it; the matrix and the export picker use the union of genes (`union_reference_payload`, `merged_features`). See `docs/MULTI_REFERENCE.md`.
 
 ---
 

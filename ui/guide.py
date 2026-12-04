@@ -32,6 +32,22 @@ PAGE_GUIDES: Dict[str, Dict[str, object]] = {
                 "Every reference you run with is saved: next time pick it from the list, or just "
                 "add the query and the saved reference for its virus is selected for you."
             )),
+            ("Or several references", (
+                "Switch to **Several references** when the query spans genotypes or lineages one "
+                "reference does not represent well. Pick 2-4 references of the same virus (the saved "
+                "ones for the query's virus are picked for you) and choose the **main** one: it sets the "
+                "gene order and wins ties. Each record is then processed with the reference closest to "
+                "it, and a gene only one reference has is still found. Unannotated records are lifted "
+                "against every reference, so the run takes about that many times longer."
+            )),
+            ("See how the references differ", (
+                "With several references, **Your references and how they differ** stacks them on one "
+                "axis, each with its letter (A, B, …) and colour. It says what matters for the run: genes "
+                "the references **cut at different places** (a record lifted against A gets A's "
+                "boundaries, one lifted against B gets B's), genes **only one has**, and a reference "
+                "nearly identical to another (it adds run time for nothing). The table lists the "
+                "differences gene by gene, with the protein identity of each."
+            )),
             ("Check the reference map", (
                 "Once a reference is chosen, **What this reference will look for** draws its genes "
                 "on the genome, says which alias config names them, and how many query records are "
@@ -178,6 +194,14 @@ PAGE_GUIDES: Dict[str, Dict[str, object]] = {
                 "too divergent or longer than the gene. Click a gene on the genome map: its detail panel "
                 "compares the annotation with tblastn and lets you choose which to use, or runs **Check "
                 "with tblastn** on any annotated gene."
+            )),
+            ("Several references", (
+                "**References used** shows how many records chose each reference and how close they "
+                "are, warns when the references cut genes at different places, and lists the records "
+                "far from every reference. On the map each row carries the letter of its reference: "
+                "filter by reference or sort by the **closest call**. A record shows **Why this "
+                "reference** (its fit against each, 0-100), and a gene taken from another reference "
+                "carries that reference's letter. Exports add a `reference` column and name field."
             )),
             ("Genome map tab", (
                 "Opens first. The matrix has one row per record, every record of the run, and one column per "
