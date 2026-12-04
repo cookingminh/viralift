@@ -216,7 +216,7 @@ def _render_multi_picker(query_key: Optional[str], query_virus: Optional[VirusMa
             matches = [entry["id"] for entry in saved if entry.get("virus_name") == virus]
             if matches:
                 st.session_state.multi_saved = matches[:MAX_REFERENCES]
-                st.session_state.multi_suggested_note = virus
+            st.session_state.multi_suggested_note = virus if matches else None
             st.session_state.multi_suggested_for = query_key
         st.session_state.multi_saved = [i for i in st.session_state.get("multi_saved", []) if i in by_id]
         picked = st.multiselect(

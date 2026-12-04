@@ -49,7 +49,8 @@ def name_html(ref_letter: str, label: str) -> str:
 
 def comparisons_for(references: Sequence[Reference]) -> Dict[Tuple[str, str], PairComparison]:
     """Every pair compared once per set of references (kept in session state)."""
-    key = tuple((ref.label, id(ref.record), len(ref.features)) for ref in references)
+    # Gene names are in the key: a new alias config renames the genes.
+    key = tuple((ref.label, id(ref.record), tuple(f.get("name") for f in ref.features)) for ref in references)
     cache = st.session_state.setdefault("reference_comparisons", {})
     if key not in cache:
         cache[key] = compare_references(
