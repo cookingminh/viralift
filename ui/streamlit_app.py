@@ -67,7 +67,10 @@ def _run_context() -> list:
     items = []
     if st.session_state.virus_name:
         items.append(st.session_state.virus_name)
-    if st.session_state.ref_record:
+    references = st.session_state.get("references") or []
+    if len(references) > 1:
+        items.append(f"{st.session_state.ref_record.id} {_t('topbar_refs_more', count=len(references) - 1)}")
+    elif st.session_state.ref_record:
         items.append(st.session_state.ref_record.id)
     if st.session_state.query_records:
         items.append(_t("records_loaded", count=f"{len(st.session_state.query_records):,}"))

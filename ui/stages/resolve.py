@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 from app.src.alias.alias_manager import load_alias_config
 from app.src.alias.gene_alias import normalize_text
+from app.src.features.multi_ref import gene_owners
 from app.src.llm.alias_review import review_unresolved_names
 from app.src.io.run_logger import log_error, log_session_decisions
 from app.src.lifting.tblastn_lifter import lift_all_tblastn
@@ -55,16 +56,31 @@ def _review_context(unknown: Dict[str, Dict]) -> Dict:
     records = {record.id: record for record in st.session_state.query_records or []}
     lifted: Dict[str, list] = {}  # kept so each row can draw its record (_render_position_map)
 
+    # With several references, the main one's genes and then the genes only
+    # another reference has, each lifted from its own genome.
+    references = st.session_state.get("references") or []
+    owners = gene_owners(references) if len(references) > 1 else {}
+    sources = [(st.session_state.ref_features, st.session_state.ref_record)] + [
+        (owned, ref.record)
+        for ref in references[1:]
+        for owned in [[f for f in ref.features if owners.get(f["name"]) == ref.label]]
+        if owned
+    ]
+
     def lift(record):
-        lifted[record.id] = lift_all_tblastn(
-            st.session_state.ref_features,
-            st.session_state.ref_record,
-            record,
-            min_coverage=st.session_state.min_coverage,
-            min_identity=st.session_state.min_identity,
-            evalue=st.session_state.evalue,
-            rescue_window=st.session_state.rescue_window,
-        )
+        lifted[record.id] = [
+            row
+            for features, ref_record in sources
+            for row in lift_all_tblastn(
+                features,
+                ref_record,
+                record,
+                min_coverage=st.session_state.min_coverage,
+                min_identity=st.session_state.min_identity,
+                evalue=st.session_state.evalue,
+                rescue_window=st.session_state.rescue_window,
+            )
+        ]
         return lifted[record.id]
 
     bar = st.progress(0.0, text=_t("position_checking"))

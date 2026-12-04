@@ -3,6 +3,7 @@ import pandas as pd
 import re
 import streamlit as st
 from Bio.SeqRecord import SeqRecord
+from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from app.src.alias.alias_manager import (
@@ -24,7 +25,8 @@ from app.src.alias.gene_alias import (
 from app.src.features.annotation_strategy import reference_levels, select_feature_type
 from app.src.io.genbank_parser import _LOOKUP_QUALIFIER_KEYS
 from app.src.io.run_logger import log_alias_added, log_canonical_added, log_run_complete, log_run_start
-from app.src.pipeline import PipelineConfig, run_pipeline
+from app.src.features.multi_ref import merged_features
+from app.src.pipeline import PipelineConfig, run_pipeline, run_pipeline_multi
 from ui.i18n import _t
 from ui.state import CONFIG_DIR, REGISTRY_PATH, ROOT
 
@@ -98,6 +100,29 @@ def _unique_alias_config_paths(filename: str) -> Tuple[Path, Path]:
         index += 1
 
 
+def _rename_references(alias_lookup: Dict[str, str], alias_config_path, virus_name: Optional[str]) -> list:
+    """Name the run's reference genes with a newly chosen alias config. With
+    several references every one is renamed (the first mirrors ref_features).
+    Returns the genes to check for unknown names: every reference's."""
+    references = st.session_state.get("references") or []
+    if not references:
+        st.session_state.ref_features = apply_alias_to_features(st.session_state.ref_features, alias_lookup)
+        return st.session_state.ref_features
+    renamed = [
+        replace(
+            ref,
+            features=apply_alias_to_features(ref.features, alias_lookup),
+            alias_config_path=Path(alias_config_path) if alias_config_path else None,
+            alias_lookup=alias_lookup,
+            virus_name=virus_name,
+        )
+        for ref in references
+    ]
+    st.session_state.references = renamed
+    st.session_state.ref_features = renamed[0].features
+    return merged_features(renamed)
+
+
 def _continue_with_existing_alias_config(entry: Dict, save_keyword: Optional[str] = None) -> None:
     alias_config = entry.get("alias_config")
     alias_config_path = resolve_config_path(Path(alias_config), ROOT)
@@ -105,14 +130,13 @@ def _continue_with_existing_alias_config(entry: Dict, save_keyword: Optional[str
         add_registry_keyword(REGISTRY_PATH, alias_config, save_keyword)
 
     alias_lookup = load_alias_lookup(alias_config_path)
-    ref_features = apply_alias_to_features(st.session_state.ref_features, alias_lookup)
+    ref_features = _rename_references(alias_lookup, alias_config_path, entry.get("virus_name"))
     excluded = _load_excluded_names(alias_config_path)
     unknown = _scan_unknown_names(
         st.session_state.query_records, alias_lookup, excluded, st.session_state.ref_feature_type,
     )
     unknown_ref = _scan_unknown_ref_names(ref_features, excluded)
 
-    st.session_state.ref_features = ref_features
     st.session_state.alias_lookup = alias_lookup
     st.session_state.alias_config_path = alias_config_path
     st.session_state.virus_name = entry.get("virus_name")
@@ -338,8 +362,12 @@ def _results_to_df(all_results, ref_name_map: Dict[str, str] = None) -> pd.DataF
                 "best_match": lf.best_match or "",
                 "annotation_start": lf.annotation.query_start if lf.annotation else None,
                 "annotation_end": lf.annotation.query_end if lf.annotation else None,
+                # Several references only: the reference the row was placed with.
+                "reference": getattr(lf, "reference", None) or "",
             })
     frame = pd.DataFrame(rows)
+    if frame.empty or not frame["reference"].astype(bool).any():
+        frame = frame.drop(columns=["reference"], errors="ignore")
     if frame.empty or not frame["annotation_check"].astype(bool).any():
         frame = frame.drop(columns=["annotation_check", "best_match", "annotation_start", "annotation_end"], errors="ignore")
     return frame
@@ -405,6 +433,58 @@ def _run_pipeline(
     log_run_complete(ref_id=ref_record.id, n_queries=n, summary=summary)
 
     return all_results
+
+
+def _run_pipeline_multi(
+    references, query_records, effective_lookup, min_coverage, min_identity, evalue, rescue_window,
+    progress_bar,
+    lift_missing: bool = True,
+    check_annotations: bool = True,
+    virus_name: Optional[str] = None,
+    alias_config_path=None,
+    run_errors: Optional[List[Dict[str, str]]] = None,
+):
+    """run_pipeline_multi for the UI: the run's rows, plus which reference each
+    record used (and why) and the lifts against one reference that failed."""
+    log_run_start(
+        ref_id=" + ".join(ref.label for ref in references),
+        n_queries=len(query_records),
+        min_coverage=min_coverage,
+        min_identity=min_identity,
+        evalue=evalue,
+        rescue_window=rescue_window,
+        virus_name=virus_name,
+        alias_config=Path(alias_config_path).name if alias_config_path else None,
+    )
+
+    def update_progress(index: int, total: int, record_id: str) -> None:
+        if index >= total:
+            progress_bar.progress(1.0, text=_t("done"))
+            return
+        progress_bar.progress(
+            index / total,
+            text=f"{_t('processing')} {record_id}  ({index + 1}/{total})",
+        )
+
+    result = run_pipeline_multi(
+        references=references,
+        query_records=query_records,
+        alias_lookup=effective_lookup,
+        config=PipelineConfig(
+            min_coverage=min_coverage,
+            min_identity=min_identity,
+            evalue=evalue,
+            rescue_window=rescue_window,
+            catch_record_errors=True,
+            lift_missing=lift_missing,
+            check_annotations=check_annotations,
+        ),
+        progress_callback=update_progress,
+    )
+    if run_errors is not None:
+        run_errors.extend(result.errors)
+    log_run_complete(ref_id=" + ".join(ref.label for ref in references), n_queries=len(query_records), summary=result.summary)
+    return result.all_results, result.reference_choices, result.reference_errors
 
 
 def _save_to_alias_config(alias_config_path: Path, mappings: Dict[str, str]) -> int:

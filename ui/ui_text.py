@@ -29,6 +29,8 @@ UI_TEXT = {
         ),
         "reference_record": "Reference",
         "reference_caption": "One well-annotated GenBank record (.gb, .gbk)",
+        "references_record": "References",
+        "references_caption": "2 to {max} well-annotated GenBank records of one virus (.gb, .gbk)",
         "query_records": "Query records",
         "query_caption": "One or more genomes; annotation is optional",
         "crawler_query_ready": "Using Data crawler output",
@@ -102,6 +104,101 @@ UI_TEXT = {
         "name_mode": "Name mode",
         "reference_names": "reference names",
         "canonical_names": "canonical names",
+        # ── several references (ui/multi_reference.py) ───────────────
+        "ref_mode": "How many references",
+        "ref_mode_one": "One reference",
+        "ref_mode_multi": "Several references",
+        "ref_mode_help": (
+            "Several references: each query record is processed with the reference closest to it, "
+            "and a gene only one reference has is still found. Worth it when the query spans "
+            "genotypes or lineages that one reference does not represent well."
+        ),
+        "multi_saved": "Saved references",
+        "multi_saved_placeholder": "Pick saved references",
+        "multi_upload": "Or upload GenBank files",
+        "multi_main": "Main reference (A)",
+        "multi_main_help": (
+            "The main reference sets the gene order and wins ties. A record nothing can be compared "
+            "for uses it."
+        ),
+        "multi_hint": "Pick 2 to {max} references of the same virus. Each record uses the one closest to it.",
+        "multi_suggested": "Pre-selected: the saved {virus} references.",
+        "multi_need_more": "Add one more reference to see how they differ.",
+        "multi_title": "Your references and how they differ",
+        "multi_caption": "{count} references · {level} genes · named by {source}",
+        "multi_problem_duplicate": "The same record was picked twice ({labels}). Keep one of them.",
+        "multi_problem_too_many": "At most {max} references can be used together; {count} are picked.",
+        "multi_problem_levels": (
+            "The references are annotated at different levels ({detail}). Use references that all "
+            "have mat_peptide genes, or all only CDS."
+        ),
+        "multi_problem_configs": "The references use different alias configs ({detail}).",
+        "multi_problem_virus": "{ref} is {virus}, but the main reference is {main_virus}. All references must be the same virus.",
+        "multi_problem_error": "{ref} cannot be used: {error}",
+        "ready_to_run_multi": "Ready · {count} references ({main} main) → {query}",
+        "multi_cost": "Records without annotation are lifted against every reference: about {count}× the time of one reference.",
+        "ref_role_main": "Main",
+        "ref_role_extra": "Extra",
+        "ref_card_genes": "{count} {level} genes",
+        "ref_card_use": "<b>{count}</b> record(s) · {share}",
+        "ref_card_use_identity": " · median identity <b>{identity}</b>",
+        "cmp_absent": "absent",
+        "cmp_kind_same": "Same",
+        "cmp_kind_divergent": "Sequence differs",
+        "cmp_kind_boundary": "Different boundaries",
+        "cmp_kind_only_a": "Only in {a}",
+        "cmp_kind_only_b": "Only in {b}",
+        "cmp_kind_no_protein": "Not comparable",
+        "cmp_no_differences": "No differences: every gene is in both references, with the same boundaries.",
+        "cmp_col_gene": "Gene",
+        "cmp_col_identity": "Protein identity",
+        "cmp_col_difference": "Difference",
+        "cmp_sum_identity": "protein identity over the shared genes",
+        "cmp_sum_shared": "genes in both",
+        "cmp_sum_boundary": "genes with different boundaries",
+        "cmp_sum_only_one": "genes only {owner} has",
+        "cmp_sum_only_both": "genes only one has ({count_a} in {a}, {count_b} in {b})",
+        "cmp_sum_only_none": "genes only one has",
+        "cmp_warn_boundary": (
+            "{count} gene(s) start or end at different places in {a} and {b}: {genes}. A record lifted "
+            "against {a} gets {a}'s boundaries for them, one lifted against {b} gets {b}'s, so the same "
+            "gene can differ in length between records. If the output must be uniform, use references "
+            "that agree on these boundaries, or one reference."
+        ),
+        "cmp_warn_redundant": (
+            "{a} and {b} are nearly identical ({identity} protein identity, same genes and boundaries). "
+            "The extra reference costs run time but will rarely change a result: a more distant strain "
+            "helps more."
+        ),
+        "cmp_info_only": (
+            "Only {owner} has {genes}. Records that use {other} still get these genes from {owner} when "
+            "tblastn finds them on the record, or when the record annotates them."
+        ),
+        "cmp_ok_divergent": (
+            "Same genes and boundaries, different sequence: {genes} (lowest {gene}, {identity} protein "
+            "identity). This is what several references are for: each record is placed with the closer one."
+        ),
+        "cmp_legend": (
+            "One row per reference, lined up on the main one. Ribbons join the same gene: the darker, the "
+            "closer the two proteins. Orange: the gene starts or ends somewhere else. Dashed gene: only that "
+            "reference has it. Hover a gene for its coordinates in each reference."
+        ),
+        "cmp_pick_pair": "Pair to compare",
+        "cmp_show": "Show",
+        "cmp_show_diff": "Differences · {count}",
+        "cmp_show_all": "All genes · {count}",
+        "choice_title": "Why this reference",
+        "choice_basis_tblastn": "tblastn against each reference",
+        "choice_basis_annotation": "the record's annotated proteins against each reference",
+        "choice_basis_default": "nothing to compare",
+        "choice_facts": "{passed} of {expected} genes · {identity} identity",
+        "choice_closest": "Used",
+        "choice_close_call": "A close call: the references fit this record almost equally, so either gives near-identical results.",
+        "choice_default_note": "No annotated gene could be compared, so the record uses the main reference.",
+        "choice_fit_help": (
+            "Fit, 0-100: the share of the reference's genes found on the record, weighted by protein "
+            "length, coverage and identity. Genes outside a partial record do not count."
+        ),
         # ── step 2 · review names ─────────────────────────────────────
         "alias_review": "Run pipeline",
         "resolve_title": "Review unknown names",
@@ -195,6 +292,37 @@ UI_TEXT = {
             "review; the gene is left out of the pass rate."
         ),
         "nothing_to_review": "nothing to review",
+        # ── results · several references ─────────────────────────────
+        "refs_title": "References used",
+        "refs_caption": (
+            "Each record was processed with the reference closest to it. "
+            "{added} gene(s) came from a reference other than the record's own."
+        ),
+        "refs_far": (
+            "<b>{count} record(s) are far from every reference</b> (under {identity} protein identity to "
+            "the closest). A reference closer to them would place their genes better."
+        ),
+        "refs_boundary": (
+            "<b>The references disagree on where {count} gene(s) start or end</b> ({genes}). Genes lifted "
+            "with tblastn take the boundaries of the record's own reference, so their length can differ "
+            "between records that used different references. Filter the map by reference to compare them."
+        ),
+        "refs_compare": "How the references differ",
+        "refs_far_open": "Open a far record on the map",
+        "refs_errors": "{count} lift(s) against one reference failed; those records kept the other references' result.",
+        "map_ref_filter": "Reference",
+        "map_ref_all": "All references",
+        "map_sort_margin": "Sort: closest call between references first",
+        "map_matrix_title_multi": "Every record against its closest reference",
+        "map_matrix_legend_multi": (
+            " · Each row's letter is the reference it used; italic columns are genes only another reference has."
+        ),
+        "record_reference": "Reference {letter} · {label}",
+        "detail_other_reference": (
+            "This gene comes from reference {letter} ({label}): the record's own reference ({own}) does not have it."
+        ),
+        "running_multi": "{count} references: each record is placed with the one closest to it.",
+        "topbar_refs_more": "+{count} ref",
         # ── annotation check ─────────────────────────────────────────
         "check_confirmed": "Matches reference",
         "check_partial": "Partial",
@@ -367,6 +495,7 @@ UI_TEXT = {
         "fasta_name_fields_help": (
             "Pick the parts of each sequence name in the order they should appear. Isolate falls back "
             "to the strain, Country reads geo_loc_name; both come from the record's source feature. "
+            "Reference is the reference a sequence was placed with (runs with several references). "
             "Spaces and characters that break tree files ( ( ) , ; : ) become underscores. Your choice is remembered for the next run."
         ),
         "fasta_name_separator": "Separator",

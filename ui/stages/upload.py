@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from Bio import SeqIO
 from app.src.alias.alias_bootstrap import build_seed_alias_config_from_ref
+from app.src.features.multi_ref import MAX_REFERENCES, Reference, load_reference, merged_features, reference_set_problems
 from app.src.features.ref_loader import prepare_reference_features
 from app.src.io.genbank_parser import load_genbank_records, load_single_genbank
 from app.src.io.run_logger import log_error
@@ -27,9 +28,12 @@ from ui.reference_library import (
 )
 from ui.state import REGISTRY_PATH
 from ui import genome_map
+from ui import multi_reference
 
 
 UPLOAD_NEW = "__upload__"
+# Reference mode (segmented control above the reference picker).
+ONE, SEVERAL = "one", "several"
 # Record lengths come from the LOCUS lines, so the preview never parses the query.
 LOCUS_LENGTH = re.compile(rb"^LOCUS\s+\S+\s+(\d+)\s+bp", re.MULTILINE)
 # Below this share of the reference length a query record counts as partial.
@@ -152,29 +156,35 @@ def _render_reference_picker(query_key: Optional[str], query_virus: Optional[Vir
     return entry, None
 
 
+def _source(saved_ref: Optional[Dict], ref_file) -> Optional[Dict]:
+    """A reference to load: a saved library entry or an uploaded file."""
+    if saved_ref:
+        return {"key": f"saved:{saved_ref['id']}", "name": saved_ref["id"], "entry": saved_ref}
+    if ref_file is not None:
+        return {"key": f"upload:{getattr(ref_file, 'file_id', None) or ref_file.name}", "name": ref_file.name, "file": ref_file}
+    return None
+
+
+def _read_source(source: Dict):
+    if source.get("entry"):
+        return load_single_genbank(reference_file(source["entry"]))
+    text = source["file"].getvalue().decode("utf-8", errors="replace")
+    records = list(SeqIO.parse(io.StringIO(text), "genbank"))
+    if len(records) != 1:
+        raise ValueError(f"Expected 1 record, found {len(records)} in {source['file'].name}")
+    return records[0]
+
+
 def _reference_preview(saved_ref: Optional[Dict], ref_file) -> Optional[Dict]:
     """The chosen reference's genes as the run will read them, cached per file."""
-    if saved_ref:
-        key = f"saved:{saved_ref['id']}"
-
-        def load():
-            return load_single_genbank(reference_file(saved_ref))
-    elif ref_file is not None:
-        key = f"upload:{getattr(ref_file, 'file_id', None) or ref_file.name}"
-
-        def load():
-            text = ref_file.getvalue().decode("utf-8", errors="replace")
-            records = list(SeqIO.parse(io.StringIO(text), "genbank"))
-            if len(records) != 1:
-                raise ValueError(f"Expected 1 record, found {len(records)} in {ref_file.name}")
-            return records[0]
-    else:
+    source = _source(saved_ref, ref_file)
+    if source is None:
         return None
-
+    key = source["key"]
     cache = st.session_state.setdefault("ref_preview_cache", {})
     if key not in cache:
         try:
-            record = load()
+            record = _read_source(source)
             features, feature_type, alias_path, virus, _ = prepare_reference_features(
                 ref_record=record, alias_config_arg=None, alias_registry_arg=str(REGISTRY_PATH),
             )
@@ -189,6 +199,151 @@ def _reference_preview(saved_ref: Optional[Dict], ref_file) -> Optional[Dict]:
             log_error("previewing the reference", e)
             cache[key] = {"error": str(e)}
     return cache[key]
+
+
+# ── several references ───────────────────────────────────────────────────
+
+def _render_multi_picker(query_key: Optional[str], query_virus: Optional[VirusMatch]) -> List[Dict]:
+    """Saved references (several) plus uploads, and which one is the main
+    reference. Returns the picked references as sources, main first."""
+    saved = list_references()
+    by_id = {entry["id"]: entry for entry in saved}
+    sources: List[Dict] = []
+    if saved:
+        virus = query_virus[0] if query_virus else None
+        # Pre-select the detected virus's saved references once per query file.
+        if virus and st.session_state.get("multi_suggested_for") != query_key:
+            matches = [entry["id"] for entry in saved if entry.get("virus_name") == virus]
+            if matches:
+                st.session_state.multi_saved = matches[:MAX_REFERENCES]
+                st.session_state.multi_suggested_note = virus
+            st.session_state.multi_suggested_for = query_key
+        st.session_state.multi_saved = [i for i in st.session_state.get("multi_saved", []) if i in by_id]
+        picked = st.multiselect(
+            _t("multi_saved"),
+            list(by_id),
+            format_func=lambda value: _reference_label(by_id[value]),
+            key="multi_saved",
+            placeholder=_t("multi_saved_placeholder"),
+            max_selections=MAX_REFERENCES,
+        )
+        sources += [_source(by_id[ref_id], None) for ref_id in picked]
+    uploads = st.file_uploader(
+        _t("multi_upload"), type=["gb", "gbk"], accept_multiple_files=True, key="multi_upload",
+    ) or []
+    sources += [_source(None, upload) for upload in uploads]
+
+    keys = [source["key"] for source in sources]
+    if len(sources) >= 2:
+        if st.session_state.get("multi_main") not in keys:
+            st.session_state.multi_main = keys[0]
+        names = {source["key"]: source["name"] for source in sources}
+        main = st.selectbox(
+            _t("multi_main"),
+            keys,
+            format_func=lambda key: names[key],
+            key="multi_main",
+            help=_t("multi_main_help"),
+        )
+        sources.sort(key=lambda source: source["key"] != main)
+    note = st.session_state.get("multi_suggested_note")
+    if note and any(source.get("entry") for source in sources):
+        st.caption(_t("multi_suggested", virus=note) + " " + _t("multi_hint", max=MAX_REFERENCES))
+    else:
+        st.caption(_t("multi_hint", max=MAX_REFERENCES))
+    return sources
+
+
+def _loaded_reference(source: Dict, alias_config: Optional[str]):
+    """A Reference read with `alias_config` (None: found by the registry), or
+    the error text; cached per file and config."""
+    cache = st.session_state.setdefault("ref_object_cache", {})
+    key = (source["key"], alias_config)
+    if key not in cache:
+        try:
+            cache[key] = load_reference(_read_source(source), alias_config, str(REGISTRY_PATH))
+        except Exception as e:  # shown with the references; the run is blocked
+            log_error("loading a reference", e)
+            cache[key] = str(e) or e.__class__.__name__
+    return cache[key]
+
+
+def _problem_text(code: str, said_virus: bool) -> Optional[str]:
+    kind, _, detail = code.partition(":")
+    if kind == "duplicate":
+        return _t("multi_problem_duplicate", labels=detail)
+    if kind == "too_many":
+        return _t("multi_problem_too_many", max=MAX_REFERENCES, count=detail)
+    if kind == "levels":
+        return _t("multi_problem_levels", detail=detail)
+    if kind == "configs" and not said_virus:
+        return _t("multi_problem_configs", detail=detail)
+    return None
+
+
+def _reference_set(sources: List[Dict]) -> Tuple[List[Reference], List[str]]:
+    """The picked references, main first, all named with one alias config (the
+    first reference that has one lends it to those the registry did not
+    recognise), and what stops them being used together."""
+    problems: List[str] = []
+    pairs = []
+    for source in sources:
+        ref = _loaded_reference(source, None)
+        if isinstance(ref, str):
+            problems.append(_t("multi_problem_error", ref=source["name"], error=ref))
+        else:
+            pairs.append((source, ref))
+    lender = next((ref for _, ref in pairs if ref.alias_config_path), None)
+    references: List[Reference] = []
+    said_virus = False
+    for source, ref in pairs:
+        if lender is not None and ref.alias_config_path != lender.alias_config_path:
+            if ref.virus_name and lender.virus_name and ref.virus_name != lender.virus_name:
+                problems.append(_t("multi_problem_virus", ref=ref.label, virus=ref.virus_name, main_virus=lender.virus_name))
+                said_virus = True
+            else:
+                again = _loaded_reference(source, str(lender.alias_config_path))
+                ref = again if not isinstance(again, str) else ref
+        references.append(ref)
+    for code in reference_set_problems(references):
+        text = _problem_text(code, said_virus)
+        if text:
+            problems.append(text)
+    return references, problems
+
+
+def _render_multi_preview(references: List[Reference], problems: List[str], lengths: List[int]) -> None:
+    """Who the references are and how they differ, before anything runs."""
+    with _card("ref_preview"):
+        main = references[0] if references else None
+        caption = None
+        if main is not None:
+            caption = _t(
+                "multi_caption",
+                count=len(references),
+                level=main.feature_type,
+                source=Path(main.alias_config_path).name if main.alias_config_path else _t("ref_preview_no_alias"),
+            )
+        _render_section_title(_t("multi_title"), caption)
+        if references:
+            st.html(multi_reference.cards_html(references))
+        for problem in problems:
+            _render_callout(html.escape(problem), tone="warn", icon="!")
+        if problems:
+            return
+        if len(references) < 2:
+            _render_callout(html.escape(_t("multi_need_more")), tone="info", icon="+")
+            return
+        multi_reference.render_comparison(references, "setup")
+        if lengths:
+            partial = sum(1 for length in lengths if length < PARTIAL_SHARE * main.length)
+            st.caption(_t(
+                "ref_preview_query",
+                count=f"{len(lengths):,}",
+                full=f"{len(lengths) - partial:,}",
+                partial=f"{partial:,}",
+                share=f"{PARTIAL_SHARE:.0%}",
+            ))
 
 
 def _query_lengths(query_key: Optional[str], query_file, crawled_path: Optional[str]) -> List[int]:
@@ -238,6 +393,22 @@ def _render_reference_preview(preview: Dict, lengths: List[int]) -> None:
             st.caption(note)
 
 
+def _references_for_run(sources: List[Dict], previewed: List[Reference]) -> Tuple[List[Reference], List[Dict]]:
+    """The references read afresh from their files (uploads saved first), with
+    the alias config the preview settled on. Returns them and where each came
+    from, for the reference library."""
+    config = next((str(ref.alias_config_path) for ref in previewed if ref.alias_config_path), None)
+    references, origins = [], []
+    for source in sources:
+        path = reference_file(source["entry"]) if source.get("entry") else _save_upload(source["file"])
+        references.append(load_reference(load_single_genbank(path), config, str(REGISTRY_PATH)))
+        origins.append({"path": str(path), "saved_id": source["entry"]["id"] if source.get("entry") else None})
+    problems = reference_set_problems(references)
+    if problems:
+        raise ValueError("These references cannot be used together: " + " | ".join(problems))
+    return references, origins
+
+
 def stage_upload():
     _render_page_intro(
         _t("run_setup"),
@@ -265,13 +436,40 @@ def stage_upload():
         if query_virus:
             virus, matched, checked = query_virus
             st.caption(_t("query_detected", virus=virus, matched=matched, checked=checked))
+    saved_ref = ref_file = None
+    sources: List[Dict] = []
     with col_ref, _card("ref"):
-        _render_section_title(_t("reference_record"), _t("reference_caption"))
-        saved_ref, ref_file = _render_reference_picker(query_key, query_virus)
+        several = st.session_state.get("ref_mode") == SEVERAL
+        _render_section_title(
+            _t("references_record") if several else _t("reference_record"),
+            _t("references_caption", max=MAX_REFERENCES) if several else _t("reference_caption"),
+        )
+        mode = st.segmented_control(
+            _t("ref_mode"),
+            [ONE, SEVERAL],
+            format_func=lambda value: _t("ref_mode_one") if value == ONE else _t("ref_mode_multi"),
+            default=ONE,
+            required=True,
+            key="ref_mode",
+            help=_t("ref_mode_help"),
+            label_visibility="collapsed",
+        )
+        if mode == SEVERAL:
+            sources = _render_multi_picker(query_key, query_virus)
+        else:
+            saved_ref, ref_file = _render_reference_picker(query_key, query_virus)
 
-    preview = _reference_preview(saved_ref, ref_file)
-    if preview:
-        _render_reference_preview(preview, _query_lengths(query_key, query_file, crawled_query_path))
+    lengths = _query_lengths(query_key, query_file, crawled_query_path)
+    references: List[Reference] = []
+    problems: List[str] = []
+    if mode == SEVERAL:
+        references, problems = _reference_set(sources)
+        if sources:
+            _render_multi_preview(references, problems, lengths)
+    else:
+        preview = _reference_preview(saved_ref, ref_file)
+        if preview:
+            _render_reference_preview(preview, lengths)
 
     with _card("options"):
         _render_section_title(_t("run_options"), _t("run_options_caption"))
@@ -300,12 +498,22 @@ def stage_upload():
         with st.expander(_t("file_requirements"), expanded=False):
             st.markdown(_t("file_requirements_body"))
 
-    ready = (saved_ref or ref_file) and (query_file or st.session_state.get("crawler_query_path"))
+    has_query = bool(query_file or st.session_state.get("crawler_query_path"))
+    if mode == SEVERAL:
+        ready = len(references) >= 2 and not problems and has_query
+    else:
+        ready = bool(saved_ref or ref_file) and has_query
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         if ready:
-            ref_label = saved_ref["id"] if saved_ref else ref_file.name
             query_label = query_file.name if query_file else Path(st.session_state.crawler_query_path).name
-            st.caption(_t("ready_to_run", ref=ref_label, query=query_label))
+            if mode == SEVERAL:
+                st.caption(
+                    _t("ready_to_run_multi", count=len(references), main=references[0].label, query=query_label)
+                    + " · " + _t("multi_cost", count=len(references))
+                )
+            else:
+                ref_label = saved_ref["id"] if saved_ref else ref_file.name
+                st.caption(_t("ready_to_run", ref=ref_label, query=query_label))
         else:
             st.caption(_t("add_files_hint"))
         run_clicked = st.button(
@@ -322,25 +530,36 @@ def stage_upload():
 
         with st.spinner(_t("loading_files")):
             try:
-                ref_path = reference_file(saved_ref) if saved_ref else _save_upload(ref_file)
-                # Remembered when the run starts (stages/running.py).
-                st.session_state.ref_source_path = str(ref_path)
-                st.session_state.ref_saved_id = saved_ref["id"] if saved_ref else None
+                if mode == SEVERAL:
+                    run_refs, run_sources = _references_for_run(sources, references)
+                    main = run_refs[0]
+                    # Remembered when the run starts (stages/running.py).
+                    st.session_state.ref_source_path = run_sources[0]["path"]
+                    st.session_state.ref_saved_id = run_sources[0]["saved_id"]
+                    ref_record = main.record
+                    ref_features, ref_feature_type = main.features, main.feature_type
+                    alias_config_path, virus_name, alias_lookup = main.alias_config_path, main.virus_name, main.alias_lookup
+                else:
+                    run_refs, run_sources = [], []
+                    ref_path = reference_file(saved_ref) if saved_ref else _save_upload(ref_file)
+                    # Remembered when the run starts (stages/running.py).
+                    st.session_state.ref_source_path = str(ref_path)
+                    st.session_state.ref_saved_id = saved_ref["id"] if saved_ref else None
+                    ref_record = load_single_genbank(ref_path)
+                    ref_features, ref_feature_type, alias_config_path, virus_name, alias_lookup = (
+                        prepare_reference_features(
+                            ref_record=ref_record,
+                            alias_config_arg=None,
+                            alias_registry_arg=str(REGISTRY_PATH),
+                        )
+                    )
+                st.session_state.references = run_refs
+                st.session_state.reference_sources = run_sources
                 if query_file:
                     query_path = _save_upload(query_file)
                 else:
                     query_path = Path(st.session_state.crawler_query_path)
-
-                ref_record    = load_single_genbank(ref_path)
                 query_records = load_genbank_records(query_path)
-
-                ref_features, ref_feature_type, alias_config_path, virus_name, alias_lookup = (
-                    prepare_reference_features(
-                        ref_record=ref_record,
-                        alias_config_arg=None,
-                        alias_registry_arg=str(REGISTRY_PATH),
-                    )
-                )
 
                 if alias_config_path is None:
                     virus_guess = _suggest_virus_name(ref_record)
@@ -376,7 +595,8 @@ def stage_upload():
                 # scan for unknown names in query records AND in ref
                 excluded = _load_excluded_names(alias_config_path)
                 unknown     = _scan_unknown_names(query_records, alias_lookup, excluded, ref_feature_type)
-                unknown_ref = _scan_unknown_ref_names(ref_features, excluded)
+                # Every reference's genes: one only an extra reference has is named too.
+                unknown_ref = _scan_unknown_ref_names(merged_features(run_refs) if run_refs else ref_features, excluded)
             except Exception as e:
                 log_error("loading UI inputs", e)
                 st.error(f"{_t('load_error')}: {e}")

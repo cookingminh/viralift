@@ -43,6 +43,11 @@ def _init_state():
         ref_source_path=None,   # GenBank file the reference was loaded from
         ref_saved_id=None,      # set when the reference came from the saved library
         ref_suggested_for=None, # query file the saved-reference suggestion was applied to
+        # Several references (app/src/features/multi_ref.py): [] in a one-reference run.
+        references=[],          # [Reference], main first; ref_record etc. mirror the main one
+        reference_sources=[],   # [{path, saved_id}] per reference, for the reference library
+        reference_choices={},   # {record_id: ReferenceChoice}
+        reference_errors=[],    # [{record_id, reference, error}]
         query_virus_cache={},   # {query file key: (virus, matched, checked) or None}
         query_records=None,
         ref_features=None,

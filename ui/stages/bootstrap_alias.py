@@ -4,13 +4,13 @@ import copy
 import pandas as pd
 import streamlit as st
 from app.src.alias.alias_bootstrap import append_alias_registry_entry, apply_approved_alias_suggestions, build_coordinate_supported_alias_suggestions, safe_alias_filename, write_new_alias_config
-from app.src.alias.gene_alias import apply_alias_to_features, load_alias_lookup
+from app.src.alias.gene_alias import load_alias_lookup
 from app.src.io.run_logger import log_error
 from app.src.llm.alias_review import review_uncertain_alias_suggestions
 from ui.components import _card, _chips_html, _render_callout, _render_context_panel, _render_page_intro, _render_section_title, _render_stats
 from ui.guide import _open_guide
 from ui.i18n import _t
-from ui.services import _load_excluded_names, _scan_unknown_names, _scan_unknown_ref_names, _split_keywords, _unique_alias_config_paths
+from ui.services import _load_excluded_names, _rename_references, _scan_unknown_names, _scan_unknown_ref_names, _split_keywords, _unique_alias_config_paths
 from ui.state import REGISTRY_PATH, _reset
 
 
@@ -461,17 +461,13 @@ def stage_bootstrap_alias():
             )
 
             alias_lookup = load_alias_lookup(absolute_config_path)
-            ref_features = apply_alias_to_features(
-                st.session_state.ref_features,
-                alias_lookup,
-            )
+            ref_features = _rename_references(alias_lookup, absolute_config_path, virus_name)
             excluded = _load_excluded_names(absolute_config_path)
             unknown = _scan_unknown_names(
                 st.session_state.query_records, alias_lookup, excluded, st.session_state.ref_feature_type,
             )
             unknown_ref = _scan_unknown_ref_names(ref_features, excluded)
 
-            st.session_state.ref_features = ref_features
             st.session_state.alias_lookup = alias_lookup
             st.session_state.alias_config_path = absolute_config_path
             st.session_state.virus_name = virus_name

@@ -40,6 +40,12 @@ PALETTE = {
         "nt-c": "#0B68C1",
         "nt-g": "#A35200",
         "nt-t": "#C9282E",
+        # Reference identity in multi-reference runs (A-D), always shown with
+        # the letter; checked for colour-blind separation on both surfaces.
+        "ref-a": "#5B5BD6",
+        "ref-b": "#E0558F",
+        "ref-c": "#A88A00",
+        "ref-d": "#0098A8",
         "shadow": "0 1px 2px rgba(27, 30, 43, 0.04), 0 8px 24px rgba(27, 30, 43, 0.05)",
     },
     "dark": {
@@ -71,6 +77,10 @@ PALETTE = {
         "nt-c": "#73B9FF",
         "nt-g": "#F5B65A",
         "nt-t": "#FF8E8C",
+        "ref-a": "#8580EC",
+        "ref-b": "#E2589A",
+        "ref-c": "#B48E14",
+        "ref-d": "#14A0B2",
         "shadow": "0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.22)",
     },
 }
@@ -625,6 +635,138 @@ h1, h2, h3, h4 { letter-spacing: -0.015em; text-wrap: balance; }
     background: var(--vl-danger-soft) !important;
 }
 
+/* ── several references (ui/multi_reference.py) ─────────────────── */
+/* Each reference has a letter (A-D) and a colour; the letter is always
+   printed, so the colour is never the only cue. */
+.vl-mono { font-family: var(--vl-mono); }
+.ref-a { --vl-ref: var(--vl-ref-a); }
+.ref-b { --vl-ref: var(--vl-ref-b); }
+.ref-c { --vl-ref: var(--vl-ref-c); }
+.ref-d { --vl-ref: var(--vl-ref-d); }
+.vl-refchip {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 0.32rem;
+    background: var(--vl-ref, var(--vl-primary));
+    color: #FFFFFF;
+    font-family: var(--vl-mono);
+    font-size: 0.7rem;
+    font-weight: 800;
+    line-height: 1;
+    vertical-align: -0.2rem;
+}
+.vl-refname { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; white-space: nowrap; }
+.vl-refname .vl-mono { font-weight: 700; color: var(--vl-text); overflow: hidden; text-overflow: ellipsis; }
+.vl-refcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+.vl-refcard {
+    min-width: 0;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--vl-border);
+    border-left: 4px solid var(--vl-ref);
+    border-radius: var(--vl-radius-sm);
+    background: var(--vl-surface);
+}
+.vl-refcard-head { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+.vl-refcard-id { font-weight: 700; color: var(--vl-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vl-refcard-role {
+    margin-left: auto;
+    flex: none;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--vl-muted);
+    background: var(--vl-surface-2);
+    border-radius: 999px;
+    padding: 0.05rem 0.5rem;
+}
+.vl-refcard.is-main .vl-refcard-role { color: var(--vl-primary-text); background: var(--vl-primary-soft); }
+.vl-refcard-desc {
+    margin-top: 0.35rem;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--vl-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.vl-refcard-strain { margin-top: 0.2rem; font-size: 0.76rem; color: var(--vl-muted); overflow-wrap: anywhere; }
+.vl-refcard-facts { margin-top: 0.35rem; font-family: var(--vl-mono); font-size: 0.74rem; color: var(--vl-faint); }
+.vl-refcard-use { margin-top: 0.45rem; display: grid; gap: 0.2rem; }
+.vl-refcard-usebar { height: 0.4rem; border-radius: 999px; background: var(--vl-surface-2); overflow: hidden; }
+.vl-refcard-usebar span { display: block; height: 100%; border-radius: 999px; background: var(--vl-ref); }
+.vl-refcard-usenote { font-size: 0.76rem; color: var(--vl-muted); }
+.vl-refcard-usenote b { font-family: var(--vl-mono); color: var(--vl-text); }
+
+/* the pair in numbers */
+.vl-cmpsum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 0.4rem 0 0.9rem; }
+.vl-cmpsum-cell { padding: 0.6rem 0.8rem; border-radius: var(--vl-radius-sm); background: var(--vl-surface-2); min-width: 0; }
+.vl-cmpsum-value { font-family: var(--vl-mono); font-size: 1.2rem; font-weight: 800; color: var(--vl-text); line-height: 1.25; }
+.vl-cmpsum-label { font-size: 0.74rem; color: var(--vl-muted); margin-top: 0.1rem; }
+.vl-cmpsum-cell.tone-warn { background: var(--vl-warn-soft); }
+.vl-cmpsum-cell.tone-warn .vl-cmpsum-value { color: var(--vl-warn); }
+
+/* gene by gene */
+.vl-gt-wrap { overflow-x: auto; border: 1px solid var(--vl-border); border-radius: var(--vl-radius); }
+.vl-gt { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.vl-gt th {
+    text-align: left;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--vl-faint);
+    background: var(--vl-surface-2);
+    padding: 0.55rem 0.8rem;
+    white-space: nowrap;
+}
+.vl-gt th .vl-refname .vl-mono { font-size: 0.78rem; letter-spacing: 0; text-transform: none; }
+.vl-gt td { padding: 0.5rem 0.8rem; border-top: 1px solid var(--vl-border); vertical-align: top; color: var(--vl-text); }
+.vl-gt td:first-child { white-space: nowrap; }
+.vl-gt-gene { font-weight: 700; }
+.vl-gt tr.is-boundary td:first-child { box-shadow: inset 3px 0 0 var(--vl-warn); }
+.vl-gt tr.is-only_a td:first-child, .vl-gt tr.is-only_b td:first-child { box-shadow: inset 3px 0 0 var(--vl-border-strong); }
+.vl-gt-len { margin-left: 0.45rem; font-family: var(--vl-mono); font-size: 0.72rem; color: var(--vl-faint); white-space: nowrap; }
+.vl-gt-note { display: block; margin-top: 0.2rem; font-size: 0.78rem; color: var(--vl-muted); }
+.vl-gt-id { display: flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+.vl-gt-id b { font-family: var(--vl-mono); font-size: 0.8rem; font-weight: 600; }
+.vl-gt-idbar { width: 3.2rem; height: 0.35rem; border-radius: 999px; background: var(--vl-surface-2); overflow: hidden; flex: none; }
+.vl-gt-idbar span { display: block; height: 100%; border-radius: 999px; background: var(--vl-muted); }
+
+/* identity between every two references */
+.vl-idm { border-collapse: collapse; font-size: 0.82rem; margin: 0.2rem 0 0.9rem; }
+.vl-idm th, .vl-idm td { padding: 0.35rem 0.7rem; text-align: center; border-bottom: 1px solid var(--vl-border); }
+.vl-idm tbody th { text-align: left; font-weight: 400; }
+
+/* why a record used its reference */
+.vl-fits { display: grid; gap: 0.35rem; margin: 0.2rem 0 0.9rem; max-width: 44rem; }
+.vl-fits-head { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--vl-faint); }
+.vl-fits-head .vl-faint { letter-spacing: 0; text-transform: none; font-weight: 400; }
+.vl-fit { display: grid; grid-template-columns: minmax(8rem, 11rem) minmax(5rem, 1fr) 3rem auto; gap: 0.6rem; align-items: center; font-size: 0.82rem; }
+.vl-fit-bar { height: 0.55rem; border-radius: 999px; background: var(--vl-surface-2); overflow: hidden; }
+.vl-fit-bar span { display: block; height: 100%; border-radius: 999px; background: var(--vl-ref); opacity: 0.4; }
+.vl-fit.is-chosen .vl-fit-bar span { opacity: 1; }
+.vl-fit-num { font-family: var(--vl-mono); font-weight: 700; text-align: right; color: var(--vl-muted); }
+.vl-fit.is-chosen .vl-fit-num { color: var(--vl-text); }
+.vl-fit-facts { display: flex; align-items: center; gap: 0.5rem; font-size: 0.76rem; color: var(--vl-muted); white-space: nowrap; }
+.vl-fit-tag { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--vl-primary-text); background: var(--vl-primary-soft); border-radius: 999px; padding: 0.05rem 0.45rem; }
+.vl-fit-note { font-size: 0.78rem; color: var(--vl-muted); margin-top: 0.15rem; }
+
+/* records far from every reference, as pills */
+.vl-pills { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.3rem 0 0.6rem; }
+.vl-pill { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.55rem; border-radius: 999px; background: var(--vl-surface-2); border: 1px solid var(--vl-border); font-family: var(--vl-mono); font-size: 0.74rem; color: var(--vl-text); }
+.vl-pill b { font-weight: 600; color: var(--vl-warn); }
+
+@media (max-width: 760px) {
+    .vl-cmpsum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .vl-fit { grid-template-columns: minmax(0, 1fr) 3rem; }
+    .vl-fit-bar { grid-column: 1 / -1; grid-row: 2; }
+    .vl-fit-facts { grid-column: 1 / -1; }
+}
 @media (max-width: 760px) {
     .stMainBlockContainer, .main .block-container { padding-top: 4.2rem; }
     .vl-stepper { flex-wrap: wrap; }
