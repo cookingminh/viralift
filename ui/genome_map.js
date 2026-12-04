@@ -1,10 +1,12 @@
 // ViraLift genome map, mounted through st.components.v2 by ui/genome_map.py,
-// which builds `data`. One component, five views:
+// which builds `data`. One component, six views:
 //   matrix     record x gene status grid under the reference bar (Results)
 //   tracks     reference over one record, genes joined by ribbons (Results)
 //   reference  labelled reference bar (Setup preview)
 //   picker     reference bar whose genes toggle the FASTA selection (Export)
 //   evidence   reference genes lifted onto a record, an annotated span under them (Review names)
+//   compare    several references stacked, the same gene joined by ribbons (Setup, Results)
+// With several references each one has a letter (A-D) and a colour class ref-a..ref-d.
 // Streamlit calls this function again on every rerun with the same parent, so
 // everything that should survive a rerun (zoom, alignment mode) lives on the
 // root element. Events go back to Python with setTriggerValue:
@@ -15,6 +17,15 @@ const nf = (v) => (v == null ? "—" : Number(v).toLocaleString("en-US"));
 const pct = (v, d = 0) => (v == null ? "—" : (v * 100).toFixed(d) + "%");
 const r1 = (v) => Math.round(v * 10) / 10;
 const fits = (name, w) => w >= String(name).length * 6.4 + 12;
+const refClass = (letter) => "ref-" + String(letter || "a").toLowerCase();
+// A reference's letter in a rounded chip, its colour behind it.
+const refChip = (letter, x, y, size = 14) =>
+  `<rect class="ref-chip ${refClass(letter)}" x="${x}" y="${y}" width="${size}" height="${size}" rx="3.5"/>` +
+  `<text class="ref-chip-text" x="${r1(x + size / 2)}" y="${r1(y + size / 2 + 3.6)}" text-anchor="middle">${esc(letter)}</text>`;
+const refName = (d, letter) => {
+  const r = ((d.ref && d.ref.refs) || []).find((x) => x[1] === letter);
+  return r ? `${letter} · ${r[0]}` : letter;
+};
 
 function niceStep(span, px, every = 90) {
   const target = span / Math.max(1, px / every);
@@ -104,7 +115,8 @@ function draw(root) {
   else if (d.view === "reference") drawReference(svg, W, d, null);
   else if (d.view === "picker") drawPicker(svg, foot, W, d);
   else if (d.view === "evidence") drawEvidence(svg, W, d);
-  svg.setAttribute("aria-label", { tracks: "Reference and record gene map", reference: "Reference gene map", picker: "Pick genes to export", evidence: "Where the name sits on the record" }[d.view] || "Genome map");
+  else if (d.view === "compare") drawCompare(svg, W, d);
+  svg.setAttribute("aria-label", { tracks: "Reference and record gene map", reference: "Reference gene map", picker: "Pick genes to export", evidence: "Where the name sits on the record", compare: "How the references differ" }[d.view] || "Genome map");
 }
 
 const statusOf = (d, i) => (d.statuses && d.statuses[i]) || ["", "", "warn"];
@@ -130,7 +142,9 @@ function drawMatrix(root, box, d) {
   const L = 118, R = 54, x0 = L, x1 = W - R;
   const sx = (v) => x0 + ((v - 1) / Math.max(1, refLen - 1)) * (x1 - x0);
   const isCDS = ref.ftype === "CDS", base = isCDS ? 3 : 1;
-  const genes = ref.genes.map((g) => ({ name: g[0], start: g[1], end: g[2], label: g[4] }));
+  // A ghost (sixth item: a reference letter) is a gene only a later reference
+  // has, shifted onto this reference's coordinates.
+  const genes = ref.genes.map((g) => ({ name: g[0], start: g[1], end: g[2], label: g[4], ghost: g[5] || null }));
   const items = packLanes(genes.map((g) => ({ s: g.start, e: g.end, pref: frameOf(g.start, isCDS), g })), base);
   const nL = laneCount(items, base);
   const laneH = 7, laneGap = 2, refTop = 34;
@@ -147,7 +161,12 @@ function drawMatrix(root, box, d) {
   let s = "";
   for (let t = step; t < refLen; t += step) s += `<line class="tick" x1="${r1(sx(t))}" x2="${r1(sx(t))}" y1="${refTop - 10}" y2="${refTop - 6}"/><text class="tick-label" x="${r1(sx(t))}" y="${refTop - 14}" text-anchor="middle">${fmtBp(t, step)}</text>`;
   s += `<line class="backbone" x1="${r1(sx(1))}" x2="${r1(sx(refLen))}" y1="${refTop - 6}" y2="${refTop - 6}"/>`;
-  s += `<text class="track-label" x="8" y="${refTop + 4}">Reference</text><text class="track-sub" x="8" y="${refTop + 17}">${esc(ref.id)}</text>`;
+  if (ref.refs && ref.refs.length > 1) {
+    s += refChip(ref.letter || "A", 8, refTop - 7) + `<text class="track-label" x="27" y="${refTop + 4}">Reference</text><text class="track-sub" x="8" y="${refTop + 19}">${esc(ref.id)}</text>`;
+    s += `<text class="track-sub" x="8" y="${refTop + 31}">+ genes of ${esc(ref.refs.slice(1).map((r) => r[1]).join(", "))}</text>`;
+  } else {
+    s += `<text class="track-label" x="8" y="${refTop + 4}">Reference</text><text class="track-sub" x="8" y="${refTop + 17}">${esc(ref.id)}</text>`;
+  }
   const fi = d.focus != null && d.focus in colIndex ? colIndex[d.focus] : -1;
   // The focus band runs through both SVGs; each clips the rounded end it does not own.
   const band = (y, h) => (fi >= 0 ? `<rect class="col-band" x="${r1(x0 + fi * colW + 1)}" y="${y}" width="${r1(colW - 2)}" height="${h}" rx="6"/>` : "");
@@ -157,16 +176,17 @@ function drawMatrix(root, box, d) {
     const g = it.g, i = colIndex[g.name];
     if (i === undefined) return;
     const y = refTop + it.lane * (laneH + laneGap), mx = r1((sx(g.start) + sx(g.end)) / 2), c = r1(cx(i));
-    s += `<path class="fan${d.focus === g.name ? " is-focus" : ""}" d="M${mx},${y + laneH}C${mx},${ym} ${c},${ym} ${c},${headY - 14}"/>`;
+    s += `<path class="fan${d.focus === g.name ? " is-focus" : ""}${g.ghost ? " is-ghost" : ""}" d="M${mx},${y + laneH}C${mx},${ym} ${c},${ym} ${c},${headY - 14}"/>`;
   });
   items.forEach((it) => {
     const g = it.g, y = refTop + it.lane * (laneH + laneGap);
-    s += `<rect class="ov-gene${d.focus === g.name ? " is-focus" : ""}" x="${r1(sx(g.start))}" y="${y}" width="${r1(Math.max(1.5, sx(g.end) - sx(g.start)))}" height="${laneH}" rx="1.5" data-focus="${esc(g.name)}" data-tip="ref|${esc(g.name)}"/>`;
+    s += `<rect class="ov-gene${d.focus === g.name ? " is-focus" : ""}${g.ghost ? " is-ghost " + refClass(g.ghost) : ""}" x="${r1(sx(g.start))}" y="${y}" width="${r1(Math.max(1.5, sx(g.end) - sx(g.start)))}" height="${laneH}" rx="1.5" data-focus="${esc(g.name)}" data-tip="ref|${esc(g.name)}"/>`;
   });
+  const ghostOf = Object.fromEntries(genes.filter((g) => g.ghost).map((g) => [g.name, g.ghost]));
   cols.forEach((c, i) => {
     const extra = c === "__extra";
     const text = extra ? "extra" : labelOf[c] || c;
-    s += `<text class="col-label${d.focus === c ? " is-focus" : ""}${extra ? " is-extra" : ""}" x="${r1(cx(i))}" y="${headY}" text-anchor="middle"${extra ? "" : ` data-focus="${esc(c)}" tabindex="0" role="button" aria-label="${esc(text)} in every record"`}>${esc(text)}</text>`;
+    s += `<text class="col-label${d.focus === c ? " is-focus" : ""}${extra ? " is-extra" : ""}${ghostOf[c] ? " is-ghost" : ""}" x="${r1(cx(i))}" y="${headY}" text-anchor="middle"${extra ? "" : ` data-focus="${esc(c)}" tabindex="0" role="button" aria-label="${esc(text)} in every record"`}>${esc(text)}</text>`;
   });
   svgSize(head, W, headH);
   head.innerHTML = s;
@@ -218,7 +238,9 @@ function drawMatrixRows(root) {
     s += `<g class="ov-row${sel ? " is-selected" : ""}" data-rec="${esc(id)}">`;
     s += `<rect class="row-band" x="2" y="${y}" width="${W - 4}" height="${rowH}" rx="6"/>`;
     s += `<circle class="dot tone-${esc(hTone)}" cx="11" cy="${y + rowH / 2}" r="3.5"><title>${esc(hLabel)}</title></circle>`;
-    s += `<text class="row-label" x="21" y="${y + rowH / 2 + 4}" tabindex="0" role="button" aria-label="Open ${esc(id)}">${esc(id)}</text>`;
+    const rr = d.rowRefs ? d.ref.refs[+d.rowRefs[ri]] : null;
+    if (rr) s += `<g data-tip="rowref|${ri}">${refChip(rr[1], 19, y + 5)}</g>`;
+    s += `<text class="row-label" x="${d.rowRefs ? 38 : 21}" y="${y + rowH / 2 + 4}" tabindex="0" role="button" aria-label="Open ${esc(id)}">${esc(id)}</text>`;
     for (let i = 0; i < codes.length; i++) {
       const x = r1(x0 + i * colW + 3);
       const cell = decodeCell(codes[i]);
@@ -269,7 +291,7 @@ function drawTracks(root, svg, bar, W, d) {
   const isCDS = ref.ftype === "CDS", base = isCDS ? 3 : 1;
   const feats = rec.features.map((f, i) => ({
     i, name: f[0], label: f[1], si: f[2], method: f[3], rs: f[4], re: f[5], qs: f[6], qe: f[7],
-    strand: f[8], cov: f[9], ident: f[10], raws: f[11], rawe: f[12], rescue: f[13], short: f[14],
+    strand: f[8], cov: f[9], ident: f[10], raws: f[11], rawe: f[12], rescue: f[13], short: f[14], other: f[15] || null,
   }));
   const byName = {};
   feats.forEach((f) => { if (f.rs != null && !(f.name in byName)) byName[f.name] = f; });
@@ -295,7 +317,8 @@ function drawTracks(root, svg, bar, W, d) {
   let s = `<defs><clipPath id="gm-clip"><rect x="${x0}" y="0" width="${x1 - x0}" height="${H}"/></clipPath>` +
     `<pattern id="gm-blast-on" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" class="blast-line on-tone"/></pattern></defs>`;
 
-  s += `<text class="track-label" x="6" y="${refLane0 + 11}">Reference</text><text class="track-sub" x="6" y="${refLane0 + 25}">${esc(ref.id)}</text>`;
+  if (ref.letter) s += refChip(ref.letter, 6, refLane0) + `<text class="track-label" x="25" y="${refLane0 + 11}">Reference</text><text class="track-sub" x="6" y="${refLane0 + 27}">${esc(ref.id)}</text>`;
+  else s += `<text class="track-label" x="6" y="${refLane0 + 11}">Reference</text><text class="track-sub" x="6" y="${refLane0 + 25}">${esc(ref.id)}</text>`;
   s += `<text class="track-label" x="6" y="${qLane0 + 11}">Record</text><text class="track-sub" x="6" y="${qLane0 + 25}">${esc(rec.id)}</text>`;
   if (raws.length) s += `<text class="track-sub" x="6" y="${rawY + 7}">raw hit</text>`;
   if (isCDS) for (let l = 0; l < 3; l++) {
@@ -334,14 +357,18 @@ function drawTracks(root, svg, bar, W, d) {
     if (fits(g[4], xb - xa)) s += `<text class="r-label" x="${r1((xa + xb) / 2)}" y="${y + 12.5}" text-anchor="middle" data-gene="${esc(name)}">${esc(g[4])}</text>`;
   });
   qItems.forEach((it) => {
-    const f = it.f, y = qLane0 + it.lane * (laneH + gap), extra = f.rs == null;
+    // A gene from another reference has no place on this reference: no
+    // ribbon, its status colour, and that reference's letter in its label.
+    const f = it.f, y = qLane0 + it.lane * (laneH + gap), extra = f.rs == null && !f.other;
     const xa = sx(it.s + off), xb = sx(it.e + 1 + off);
     const strand = G.flip ? (f.strand === "-" ? "+" : "-") : f.strand;
     const tone = toneOf(f);
     const blast = f.method === "tblastn";
     s += `<path class="q-gene tone-${esc(tone)}${extra ? " is-extra" : ""}${blast ? " is-blast" : ""}${sel === f.name ? " is-selected" : ""}" d="${arrowPath(xa, xb, y, laneH, strand)}" data-gene="${esc(f.name)}" data-tip="feat|${f.i}"/>`;
     if (blast) s += `<path class="blast" d="${arrowPath(xa, xb, y, laneH, strand)}" fill="url(#gm-blast-on)" data-gene="${esc(f.name)}"/>`;
-    if (fits(f.label, xb - xa)) s += `<text class="q-label${extra || tone === "neutral" ? " is-extra" : ""}" x="${r1((xa + xb) / 2)}" y="${y + 12.5}" text-anchor="middle" data-gene="${esc(f.name)}">${esc(f.label)}</text>`;
+    const qText = f.other ? `${f.label} · ${f.other}` : f.label;
+    if (fits(qText, xb - xa)) s += `<text class="q-label${extra || tone === "neutral" ? " is-extra" : ""}" x="${r1((xa + xb) / 2)}" y="${y + 12.5}" text-anchor="middle" data-gene="${esc(f.name)}">${esc(qText)}</text>`;
+    else if (f.other) s += `<g data-gene="${esc(f.name)}" data-tip="feat|${f.i}">${refChip(f.other, r1(xb - 13), y - 6, 12)}</g>`;
     if (f.short) s += `<path class="short-flag" d="M${r1(xb - 7)},${y}h7v7z" data-gene="${esc(f.name)}"/>`;
   });
   raws.forEach((f) => {
@@ -374,7 +401,8 @@ function drawReference(svg, W, d, picked) {
   items.forEach((it) => {
     const g = it.g, name = g[0], y = laneTop + it.lane * (laneH + gap), xa = sx(g[1]), xb = sx(g[2] + 1);
     const on = picked ? picked.has(name) : null;
-    const cls = picked ? (on ? "pick-on" : "pick-off") : "r-gene";
+    // A ghost (a gene only a later reference has) wears that reference's colour.
+    const cls = (picked ? (on ? "pick-on" : "pick-off") : "r-gene") + (g[5] ? ` is-ghost ${refClass(g[5])}` : "");
     const extra = picked ? ` data-pick="${esc(name)}" role="button" tabindex="0" aria-pressed="${on}"` : "";
     s += `<path class="${cls}" d="${arrowPath(xa, xb, y, laneH, g[3])}"${extra} data-tip="${picked ? "pick" : "ref"}|${esc(name)}"/>`;
     if (fits(g[4], xb - xa)) s += `<text class="${on ? "pick-label" : "r-label"}" x="${r1((xa + xb) / 2)}" y="${y + 12.5}" text-anchor="middle">${esc(g[4])}</text>`;
@@ -398,8 +426,67 @@ function drawPicker(svg, foot, W, d) {
   foot.hidden = false;
   const seen = new Set();
   foot.innerHTML = d.ref.genes.filter((g) => !seen.has(g[0]) && seen.add(g[0])).map((g) =>
-    `<button type="button" class="chip${picked.has(g[0]) ? " is-on" : ""}" data-pick="${esc(g[0])}" aria-pressed="${picked.has(g[0])}"><b>${esc(g[4])}</b> ${nf((d.counts || {})[g[0]] || 0)}</button>`
+    `<button type="button" class="chip${picked.has(g[0]) ? " is-on" : ""}" data-pick="${esc(g[0])}" aria-pressed="${picked.has(g[0])}"><b>${esc(g[4])}</b>${g[5] ? ` <span class="chip-ref ${refClass(g[5])}" title="only reference ${esc(refName(d, g[5]))} has it">${esc(g[5])}</span>` : ""} ${nf((d.counts || {})[g[0]] || 0)}</button>`
   ).join("");
+}
+
+// ── compare ───────────────────────────────────────────────────────────
+// Each reference a bar, stacked in run order and shifted by its offset so a
+// gene both have lines up; a ribbon joins the gene to the same gene on the
+// next reference: darker = more identical protein, orange = cut at different
+// places. A dashed gene is one only that reference has.
+function drawCompare(svg, W, d) {
+  const refs = d.refs || [];
+  const isCDS = d.ftype === "CDS", base = isCDS ? 3 : 1;
+  const L = 132, R = 12, x0 = L, x1 = W - R;
+  const lo = Math.min(...refs.map((r) => 1 - r.offset)), hi = Math.max(...refs.map((r) => r.length - r.offset));
+  const sx = (v) => x0 + ((v - lo) / Math.max(1, hi - lo)) * (x1 - x0);
+  const laneH = 16, gap = 4, ribH = 44, axisY = 18, top = 30;
+  const owners = {};
+  refs.forEach((r) => r.genes.forEach((g) => { (owners[g[0]] = owners[g[0]] || new Set()).add(r.letter); }));
+  const flagged = new Set();
+  (d.pairs || []).forEach((p) => Object.entries(p).forEach(([name, v]) => { if (v[1] === "boundary") flagged.add(name); }));
+  let y = top, s = "";
+  const rows = refs.map((r) => {
+    const items = packLanes(r.genes.map((g) => ({ s: g[1] - r.offset, e: g[2] - r.offset, pref: frameOf(g[1], isCDS), g })), base);
+    const n = laneCount(items, base), row = { r, items, y0: y, y1: y + n * (laneH + gap) - gap };
+    y = row.y1 + ribH;
+    return row;
+  });
+  const H = (rows.length ? rows[rows.length - 1].y1 : top) + 12;
+  const step = niceStep(hi - lo, x1 - x0, 100);
+  for (let t = step; t < hi; t += step) if (t > lo) s += `<line class="tick" x1="${r1(sx(t))}" x2="${r1(sx(t))}" y1="${axisY - 4}" y2="${axisY}"/><text class="tick-label" x="${r1(sx(t))}" y="${axisY - 7}" text-anchor="middle">${fmtBp(t, step)}</text>`;
+  s += `<line class="backbone" x1="${r1(sx(lo))}" x2="${r1(sx(hi))}" y1="${axisY}" y2="${axisY}"/>`;
+  // ribbons first, so the genes sit on top of their ends
+  rows.slice(0, -1).forEach((row, i) => {
+    const next = rows[i + 1], pair = (d.pairs || [])[i] || {};
+    const firstOf = (rr) => Object.fromEntries([...rr.items].reverse().map((it) => [it.g[0], it]));
+    const a = firstOf(row), b = firstOf(next);
+    const ya = row.y1 + 3, yb = next.y0 - 3, ym = (ya + yb) / 2;
+    Object.keys(a).forEach((name) => {
+      if (!b[name]) return;
+      const v = pair[name] || [null, "same", ""], ident = v[0];
+      // Lighter for a less similar protein; kept faint so the genes stay the subject.
+      const op = ident == null ? 0.06 : 0.07 + 0.26 * Math.max(0, Math.min(1, (ident - 0.8) / 0.2));
+      const a1 = r1(sx(a[name].s)), b1 = r1(sx(a[name].e + 1)), a2 = r1(sx(b[name].s)), b2 = r1(sx(b[name].e + 1));
+      s += `<path class="cmp-rib is-${esc(v[1])}" style="fill-opacity:${op.toFixed(2)}" d="M${a1},${ya}C${a1},${ym} ${a2},${ym} ${a2},${yb}L${b2},${yb}C${b2},${ym} ${b1},${ym} ${b1},${ya}Z" data-gene="${esc(name)}" data-tip="cmp|${esc(name)}"/>`;
+    });
+  });
+  rows.forEach((row) => {
+    const r = row.r;
+    s += refChip(r.letter, 6, row.y0) + `<text class="track-label" x="25" y="${row.y0 + 11}">${esc(r.label)}</text>`;
+    s += `<text class="track-sub" x="6" y="${row.y0 + 27}">${nf(r.length)} bp${r.offset ? ` · shifted ${r.offset > 0 ? "−" : "+"}${nf(Math.abs(r.offset))}` : ""}</text>`;
+    s += `<rect class="track-band" x="${r1(sx(1 - r.offset))}" y="${row.y0 - 3}" width="${r1(Math.max(0, sx(r.length - r.offset) - sx(1 - r.offset)))}" height="${row.y1 - row.y0 + 6}" rx="4"/>`;
+    row.items.forEach((it) => {
+      const g = it.g, name = g[0], yy = row.y0 + it.lane * (laneH + gap);
+      const xa = sx(it.s), xb = sx(it.e + 1);
+      const only = owners[name] && owners[name].size === 1 && refs.length > 1;
+      s += `<path class="c-gene ${refClass(r.letter)}${only ? " is-only" : ""}${flagged.has(name) ? " is-boundary" : ""}" d="${arrowPath(xa, xb, yy, laneH, g[3])}" data-gene="${esc(name)}" data-tip="cmp|${esc(name)}"/>`;
+      if (fits(g[4], xb - xa)) s += `<text class="c-label" x="${r1((xa + xb) / 2)}" y="${yy + 11.5}" text-anchor="middle" data-gene="${esc(name)}">${esc(g[4])}</text>`;
+    });
+  });
+  svgSize(svg, W, H);
+  svg.innerHTML = s;
 }
 
 // ── evidence ──────────────────────────────────────────────────────────
@@ -441,8 +528,30 @@ function tipHtml(root, spec) {
   if (parts[0] === "ref" || parts[0] === "pick") {
     const g = d.ref.genes.find((x) => x[0] === parts[1]);
     if (!g) return "";
+    if (g[5]) return `<div class="t">${esc(g[4])}</div><div class="sub">Only reference ${esc(refName(d, g[5]))} has this gene; drawn where it falls on ${esc(d.ref.id)}.</div>` +
+      (parts[0] === "pick" ? row("sequences", nf((d.counts || {})[g[0]] || 0)) : "");
     return `<div class="t">${esc(g[4])}</div>${row("reference", `${nf(g[1])}–${nf(g[2])}`)}${row("length", nf(g[2] - g[1] + 1) + " nt")}` +
       (parts[0] === "pick" ? row("sequences", nf((d.counts || {})[g[0]] || 0)) : "");
+  }
+  if (parts[0] === "rowref") {
+    const ri = +parts[1], rr = d.ref.refs[+d.rowRefs[ri]];
+    return `<div class="t">${esc(d.rows[ri][0])}</div>${row("closest reference", esc(rr ? `${rr[1]} · ${rr[0]}` : "—"))}`;
+  }
+  if (parts[0] === "cmp") {
+    const name = parts[1];
+    let out = `<div class="t">${esc(name)}</div>`;
+    (d.refs || []).forEach((r) => {
+      const g = r.genes.find((x) => x[0] === name);
+      out += row(esc(`${r.letter} · ${r.label}`), g ? `${nf(g[1])}–${nf(g[2])} · ${nf(g[2] - g[1] + 1)} nt` : "—");
+    });
+    (d.pairs || []).forEach((p, i) => {
+      const v = p[name];
+      if (!v || !d.refs[i + 1]) return;
+      const head = `${d.refs[i].letter} → ${d.refs[i + 1].letter}`;
+      if (v[0] != null) out += row(esc(head), (v[0] * 100).toFixed(1) + "% protein identity");
+      if (v[1] !== "same") out += `<div class="${v[1] === "boundary" ? "warn" : "sub"}">${esc(v[2])}</div>`;
+    });
+    return out;
   }
   if (parts[0] === "lift") return `<div class="t">${esc(parts[1])}</div>${row("lifted to", `${nf(+parts[2])}–${nf(+parts[3])}`)}`;
   if (parts[0] === "span") { const [a, b, label] = d.span; return `<div class="t">${esc(label)}</div>${row("annotated", `${nf(a)}–${nf(b)}`)}`; }
@@ -450,8 +559,10 @@ function tipHtml(root, spec) {
     const r = d.rows[+parts[1]], i = +parts[2], name = d.columns[i];
     const g = d.ref.genes.find((x) => x[0] === name);
     const short = r[6] && r[6].includes(i);
+    const rr = d.rowRefs ? d.ref.refs[+d.rowRefs[+parts[1]]] : null;
     return `<div class="t">${esc(g ? g[4] : name)} · <span class="sub">${esc(r[0])}</span></div><div>${badge(decodeCell(r[2][i]).si)}${decodeCell(r[2][i]).blast ? ` <span class="sub">placed by tblastn</span>` : ""}</div>` +
-      (g ? row("reference", `${nf(g[1])}–${nf(g[2])} · ${nf(g[2] - g[1] + 1)} nt`) : "") +
+      (rr ? row("record's reference", esc(`${rr[1]} · ${rr[0]}`)) : "") +
+      (g && g[5] ? `<div class="sub">Gene of reference ${esc(refName(d, g[5]))}</div>` : g ? row("reference", `${nf(g[1])}–${nf(g[2])} · ${nf(g[2] - g[1] + 1)} nt`) : "") +
       (short ? `<div class="warn">Much shorter than the reference gene</div>` : "") +
       `<div class="sub">Click to open this gene</div>`;
   }
@@ -464,6 +575,7 @@ function tipHtml(root, spec) {
   if (!f) return "";
   if (parts[0] === "raw") return `<div class="t">${esc(f.label)} · raw hit</div>${row("raw tblastn hit", `${nf(f.raws)}–${nf(f.rawe)}`)}${row("final CDS", `${nf(f.qs)}–${nf(f.qe)}`)}${f.rescue ? row("rescue", esc(f.rescue)) : ""}`;
   return `<div class="t">${esc(f.label)}</div><div>${badge(f.si)} <span class="sub">${esc(f.method)}</span></div>` +
+    (f.other ? `<div class="sub">Not in this record's reference: placed with reference ${esc(f.other)}</div>` : "") +
     (f.qs != null ? row("record", `${nf(f.qs)}–${nf(f.qe)} · ${nf(f.qe - f.qs + 1)} nt`) : "") +
     (f.rs != null ? row("reference", `${nf(f.rs)}–${nf(f.re)} · ${nf(f.re - f.rs + 1)} nt`) : "") +
     (f.qs != null && f.cov != null ? row("coverage", pct(f.cov, 1)) : "") + (f.ident != null ? row("identity", f.ident.toFixed(1) + "%") : "") +
@@ -572,7 +684,7 @@ function wire(root) {
       return;
     }
     showTip(root, e);
-    if (gm.data.view !== "tracks") return;
+    if (gm.data.view !== "tracks" && gm.data.view !== "compare") return;
     const g = e.target.closest && e.target.closest("[data-gene]");
     const name = g ? g.dataset.gene : null;
     if (name !== gm.hover) {

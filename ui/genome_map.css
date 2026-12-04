@@ -33,6 +33,11 @@
   --gm-cell-warn: color-mix(in srgb, var(--gm-warn) 78%, var(--gm-surface));
   --gm-cell-danger: color-mix(in srgb, var(--gm-danger) 82%, var(--gm-surface));
   --gm-mono: var(--vl-mono, "JetBrains Mono", ui-monospace, Menlo, monospace);
+  /* reference identity in multi-reference runs, always drawn with its letter */
+  --gm-ref-a: var(--vl-ref-a, #5B5BD6);
+  --gm-ref-b: var(--vl-ref-b, #E0558F);
+  --gm-ref-c: var(--vl-ref-c, #A88A00);
+  --gm-ref-d: var(--vl-ref-d, #0098A8);
   position: relative;
   color: var(--gm-text);
   font-size: 13px;
@@ -183,5 +188,30 @@
 .gm-tip .badge.tone-warn { background: var(--gm-warn-soft); color: var(--gm-warn); }
 .gm-tip .badge.tone-danger { background: var(--gm-danger-soft); color: var(--gm-danger); }
 .gm-tip .badge.tone-neutral { background: var(--gm-neutral-soft); color: var(--gm-neutral); }
+
+/* several references: letter chips, ghost genes, the compare view */
+.ref-a { --gm-ref: var(--gm-ref-a); }
+.ref-b { --gm-ref: var(--gm-ref-b); }
+.ref-c { --gm-ref: var(--gm-ref-c); }
+.ref-d { --gm-ref: var(--gm-ref-d); }
+.ref-chip { fill: var(--gm-ref, var(--gm-ref-a)); }
+.ref-chip-text { fill: #FFFFFF; font-size: 9.5px; font-weight: 800; pointer-events: none; }
+.gm svg .ref-chip-text { font-family: inherit; }
+.ov-gene.is-ghost { fill: transparent; stroke: var(--gm-ref); stroke-dasharray: 2 1.5; }
+.pick-on.is-ghost { fill: var(--gm-ref); stroke: var(--gm-ref); }
+.pick-off.is-ghost { stroke: var(--gm-ref); }
+.r-gene.is-ghost { stroke: var(--gm-ref); stroke-dasharray: 3 2; }
+.gm-foot .chip-ref { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 3px; background: var(--gm-ref); color: #FFFFFF; font-size: 9px; font-weight: 800; vertical-align: 1px; }
+.ov-gene.is-ghost.is-focus { fill: var(--gm-ref); }
+.fan.is-ghost { stroke-dasharray: 3 2; }
+.col-label.is-ghost { font-style: italic; }
+.c-gene { fill: color-mix(in srgb, var(--gm-ref) 18%, var(--gm-surface)); stroke: var(--gm-ref); stroke-width: 1; cursor: default; }
+.c-gene.is-only { fill: var(--gm-surface); stroke-dasharray: 3 2; stroke-width: 1.3; }
+.c-gene.is-boundary { stroke: var(--gm-warn); stroke-width: 1.6; }
+.c-label { fill: var(--gm-text); font-size: 10.5px; font-weight: 600; pointer-events: none; }
+.cmp-rib { fill: var(--gm-text); stroke: var(--gm-border-strong); stroke-width: 0.6; stroke-opacity: 0.6; }
+.cmp-rib.is-boundary { fill: var(--gm-warn); stroke: var(--gm-warn); fill-opacity: 0.32 !important; }
+.cmp-rib.is-divergent { stroke-dasharray: 3 2; }
+.cmp-rib:hover { stroke: var(--gm-text); stroke-width: 1.2; }
 
 @media (prefers-reduced-motion: reduce) { .dim { transition: none; } }

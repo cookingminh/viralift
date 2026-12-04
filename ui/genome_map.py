@@ -9,6 +9,7 @@
 # lists so a few hundred records stay small on the wire.
 #
 # Coordinates are 1-based inclusive, as everywhere else in ViraLift.
+from dataclasses import replace
 from pathlib import Path
 from statistics import median
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -157,9 +158,74 @@ def record_placement(features: Sequence[LiftedFeature], ref_strands: Dict[str, s
 def reference_strands(ref: Dict) -> Dict[str, str]:
     """{gene name: strand} of a reference payload."""
     strands: Dict[str, str] = {}
-    for name, _start, _end, strand, _label in ref["genes"]:
-        strands.setdefault(name, strand)
+    for gene in ref["genes"]:
+        strands.setdefault(gene[0], gene[3])
     return strands
+
+
+# ── several references (app/src/features/multi_ref.py) ──────────────────
+# Each reference has a letter (A-D) and a colour (--vl-ref-a..d in theme.py);
+# payloads send [label, letter] pairs and the JS draws the letter chip.
+
+def union_reference_payload(references: Sequence, label_of: Labeler = None) -> Dict:
+    """The main reference's genes plus every gene only a later reference has,
+    shifted onto the main reference's coordinates and drawn as a ghost (the
+    gene's sixth item is the letter of the reference it comes from)."""
+    from app.src.features.multi_ref import coordinate_offset, letter
+
+    primary = references[0]
+    payload = reference_payload(
+        primary.record.id, len(primary.record.seq), primary.features, primary.feature_type, label_of,
+    )
+    seen = {gene[0] for gene in payload["genes"]}
+    ghosts = []
+    for index, ref in enumerate(references[1:], start=1):
+        offset = coordinate_offset(primary, ref)
+        for gene in reference_genes(ref.features, label_of):
+            if gene[0] in seen:
+                continue
+            seen.add(gene[0])
+            start = max(1, gene[1] - offset)
+            end = min(payload["length"], max(start, gene[2] - offset))
+            ghosts.append([gene[0], start, end, gene[3], gene[4], letter(index)])
+    payload["genes"] = sorted(payload["genes"] + ghosts, key=lambda g: (g[1], g[2]))
+    payload["letter"] = letter(0)
+    payload["refs"] = reference_tags(references)
+    return payload
+
+
+def reference_tags(references: Sequence) -> List[List[str]]:
+    """[[label, letter], ...] in run order."""
+    from app.src.features.multi_ref import letter
+
+    return [[ref.label, letter(index)] for index, ref in enumerate(references)]
+
+
+def compare_payload(references: Sequence, comparisons: Dict, describe: Callable, label_of: Labeler = None) -> Dict:
+    """Every reference as a bar, stacked in run order and shifted so shared
+    genes line up, with ribbons joining each gene to the same gene on the next
+    reference. Pairs: {gene: [protein identity 0-1, kind, words]} per
+    neighbouring pair (reference_compare.PairComparison)."""
+    from app.src.features.multi_ref import letter
+
+    primary = references[0]
+    refs, pairs = [], []
+    for index, ref in enumerate(references):
+        offset = 0 if index == 0 else comparisons[(primary.label, ref.label)].offset
+        refs.append({
+            "label": ref.label,
+            "letter": letter(index),
+            "length": len(ref.record.seq),
+            "offset": offset,
+            "genes": reference_genes(ref.features, label_of),
+        })
+    for index in range(len(references) - 1):
+        a, b = references[index], references[index + 1]
+        pair = comparisons[(a.label, b.label)]
+        pairs.append({
+            g.name: [g.identity, g.kind, describe(g, letter(index), letter(index + 1))] for g in pair.genes
+        })
+    return {"view": "compare", "ftype": primary.feature_type or "CDS", "refs": refs, "pairs": pairs}
 
 
 def _first_by_name(features: Sequence[LiftedFeature]) -> Dict[str, LiftedFeature]:
@@ -218,13 +284,21 @@ def matrix_payload(
     selected: Optional[str] = None,
     focus: Optional[str] = None,
     absent_status: str = "not_in_sequence",
+    reference_of: Optional[Dict[str, str]] = None,
 ) -> Dict:
     """Every record as one matrix row (see matrix_rows); the browser draws only
-    the rows in view."""
+    the rows in view. With several references (`ref` from
+    union_reference_payload), `reference_of` maps a record to the label of its
+    reference and the payload's rowRefs holds one reference index per row."""
     statuses = StatusTable()
     columns = list(dict.fromkeys(gene[0] for gene in ref["genes"]))
     rows = matrix_rows(columns, records, statuses, absent_status)
+    extra = {}
+    if reference_of is not None and ref.get("refs"):
+        index = {label: str(i) for i, (label, _letter) in enumerate(ref["refs"])}
+        extra["rowRefs"] = "".join(index.get(reference_of.get(record_id), "-") for record_id, _, _ in records)
     return {
+        **extra,
         "view": "matrix",
         "ref": ref,
         "columns": columns,
@@ -270,14 +344,33 @@ def tracks_payload(
     selected: Optional[str] = None,
     align: str = "ref",
     label_of: Labeler = None,
+    reference: Optional[str] = None,
+    letters: Optional[Dict[str, str]] = None,
 ) -> Dict:
     """The reference genes over one record's genes, joined by ribbons.
 
     Feature: [name, label, status index, method, ref start, ref end, query start,
-    query end, strand, coverage, identity, raw start, raw end, rescue, much shorter].
-    Raw start/end are kept only when rescue moved an end by more than
-    RAW_HIT_MIN_SHIFT bp, so the map draws the tblastn hit beside the final CDS.
+    query end, strand, coverage, identity, raw start, raw end, rescue, much
+    shorter, other reference]. Raw start/end are kept only when rescue moved an
+    end by more than RAW_HIT_MIN_SHIFT bp, so the map draws the tblastn hit
+    beside the final CDS.
+
+    Several references: `ref` is the record's own reference (`reference` its
+    label); a row from another reference keeps its place on the record but not
+    its reference coordinates, which are another genome's, and carries that
+    reference's letter (from `letters`).
     """
+    if reference is not None:
+        letters = letters or {}
+        features = [
+            replace(lf, ref_start=None, ref_end=None) if lf.reference not in (None, reference) else lf
+            for lf in features
+        ]
+        other_of = {
+            id(lf): letters.get(lf.reference, "?") for lf in features if lf.reference not in (None, reference)
+        }
+    else:
+        other_of = {}
     statuses = StatusTable()
     offset, flipped = record_placement(features, reference_strands(ref), length)
     rows = []
@@ -304,6 +397,7 @@ def tracks_payload(
             raw_end,
             lf.rescue_action or None,
             1 if is_much_shorter(lf) else 0,
+            other_of.get(id(lf)),
         ])
     return {
         "view": "tracks",
