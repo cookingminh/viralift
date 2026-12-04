@@ -135,6 +135,7 @@ UI_TEXT = {
             "is clearly closer to it."
         ),
         "multi_suggested": "Pre-selected: the saved {virus} references.",
+        "multi_suggested_default": "Pre-selected: the saved {virus} references, with your default {main} as the main one.",
         "multi_need_more": "Add one more reference to see how they differ.",
         "multi_title": "Your references and how they differ",
         "multi_caption": "{count} references · {level} genes · named by {source}",

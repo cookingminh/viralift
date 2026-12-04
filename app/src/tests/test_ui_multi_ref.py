@@ -5,6 +5,7 @@ sample genomes (two PEDV references) and tblastn, and skip without them.
 Saved references go to tmp_path and logging is stubbed, so app/config and
 logs/ are never touched.
 """
+import itertools
 import shutil
 from pathlib import Path
 
@@ -132,6 +133,21 @@ def test_the_main_reference_comes_first(small_query):
     page = _page_html(at)
     # The second reference is now A, the main one.
     assert page.index(ids[1]) < page.index(ids[0])
+
+
+@requires_sample_data
+def test_the_virus_default_reference_is_the_main_one(small_query, monkeypatch):
+    # The first saved is the default; the second was used later, so it is listed first.
+    clock = itertools.count(1)
+    with monkeypatch.context() as patch:
+        patch.setattr(ui.reference_library, "_now", lambda: f"2026-01-01T00:00:{next(clock):02d}+00:00")
+        ids = [_save(path, "Porcine epidemic diarrhea virus") for path in REF_FILES]
+    at = _app(crawler_query_path=str(small_query))
+    at.run()
+    at.segmented_control(key="ref_mode").set_value("several").run()
+    _assert_clean(at)
+    assert at.selectbox(key="multi_main").value == f"saved:{ids[0]}"
+    assert any(f"with your default {ids[0]} as the main one" in caption.value for caption in at.caption)
 
 
 @requires_sample_data

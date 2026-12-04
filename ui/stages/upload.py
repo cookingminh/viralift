@@ -227,12 +227,19 @@ def _render_multi_picker(query_key: Optional[str], query_virus: Optional[VirusMa
     sources: List[Dict] = []
     if saved:
         virus = query_virus[0] if query_virus else None
-        # Pre-select the detected virus's saved references once per query file.
+        # Pre-select the detected virus's saved references once per query file,
+        # its default reference first: that one becomes the main reference, which
+        # most records keep (SWITCH_MARGIN), so it must not be whichever was saved last.
         if virus and st.session_state.get("multi_suggested_for") != query_key:
-            matches = [entry["id"] for entry in saved if entry.get("virus_name") == virus]
+            matches = [entry for entry in saved if entry.get("virus_name") == virus]
+            matches.sort(key=lambda entry: not entry.get("default"))
             if matches:
-                st.session_state.multi_saved = matches[:MAX_REFERENCES]
+                st.session_state.multi_saved = [entry["id"] for entry in matches[:MAX_REFERENCES]]
+                st.session_state.pop("multi_main", None)
             st.session_state.multi_suggested_note = virus if matches else None
+            st.session_state.multi_suggested_main = (
+                matches[0]["id"] if matches and matches[0].get("default") else None
+            )
             st.session_state.multi_suggested_for = query_key
         st.session_state.multi_saved = [i for i in st.session_state.get("multi_saved", []) if i in by_id]
         picked = st.multiselect(
@@ -268,7 +275,12 @@ def _render_multi_picker(query_key: Optional[str], query_virus: Optional[VirusMa
         sources.sort(key=lambda source: source["key"] != main)
     note = st.session_state.get("multi_suggested_note")
     if note and any(source.get("entry") for source in sources):
-        st.caption(_t("multi_suggested", virus=note) + " " + _t("multi_hint", max=MAX_REFERENCES))
+        default = st.session_state.get("multi_suggested_main")
+        if default and len(sources) >= 2 and sources[0].get("entry", {}).get("id") == default:
+            suggested = _t("multi_suggested_default", virus=note, main=default)
+        else:
+            suggested = _t("multi_suggested", virus=note)
+        st.caption(suggested + " " + _t("multi_hint", max=MAX_REFERENCES))
     else:
         st.caption(_t("multi_hint", max=MAX_REFERENCES))
     return sources
