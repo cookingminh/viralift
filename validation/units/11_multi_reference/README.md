@@ -107,6 +107,14 @@ not tell. The annotated path, which compares the record's own annotated proteins
 reference for 41 of 43 records (40 with no margin): a record that is annotated is matched to the
 reference that draws its genes the same way.
 
+**6. The margin makes the main reference matter most.** Read the other way round from the same
+lifts (`per_record.tsv`, `per_prediction.tsv`), with NC_001437 as main only 1 of 43 records
+fits AF315119 better by the margin, and the run places 59.62% of the shared genes (254/426) and
+60.09% of all genes (262/436), against 85.68% and 85.55% with AF315119 as main. The margin keeps a
+run from drifting to a worse reference, but it cannot correct a worse main one: the main reference
+should be the one whose gene boundaries the output should follow. The Setup screen pre-selects the
+virus's default reference as main for that reason.
+
 **Cost.** Each reference's lift took as long as a one-reference run (PEDV 162 s, PRRSV 171 s, FMDV
 164 s, JEV 73 s per reference for these sets), so N references cost N times the tblastn time for
 unannotated records.

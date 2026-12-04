@@ -70,6 +70,12 @@ fit differences of 0.002-0.01 and the run got worse than the main reference
 alone. `PipelineConfig.switch_margin = 0` gives the strictly closest reference
 (ties within 0.0001 to the earlier one).
 
+The other side of the margin: the main reference decides most records, so it
+must be the one whose gene boundaries the output should follow. On the same JEV
+records, with the RefSeq as main the run places 59.6% of the shared genes,
+against 85.7% with AF315119 as main. The Setup screen pre-selects the virus's
+default reference as the main one.
+
 Each record's `ReferenceChoice` keeps every reference's fit, the basis
 (`tblastn`, `annotation`, `default`), how many genes came from other references
 and, in `kept_over`, a reference that fit better but not by the margin.
