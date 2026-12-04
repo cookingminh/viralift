@@ -193,12 +193,23 @@ def _render_redundant(pair: PairComparison, a_letter: str, b_letter: str) -> Non
     )
 
 
-def render_pair_callouts(pair: PairComparison, a_letter: str, b_letter: str, redundant_shown: bool = False) -> None:
+def render_pair_callouts(pair: PairComparison, a_letter: str, b_letter: str, redundant_shown: bool = False,
+                         a_is_main: bool = False) -> None:
     """What the differences mean for the run, most consequential first."""
     if pair.boundary:
         _render_callout(
             html.escape(_tn("cmp_warn_boundary", len(pair.boundary), count=len(pair.boundary), genes=_join(pair.boundary), a=a_letter, b=b_letter)),
             tone="warn", icon="!",
+        )
+    if a_is_main and not pair.redundant and pair.identity is not None and 1 - pair.identity < SWITCH_MARGIN:
+        # A record is about as close to one as to the other, so a lift rarely
+        # fits B by the margin it takes to leave the main reference.
+        _render_callout(
+            html.escape(_t(
+                "cmp_note_close", a=a_letter, b=b_letter, identity=f"{pair.identity * 100:.1f}%",
+                margin=f"{SWITCH_MARGIN * 100:g}",
+            )),
+            tone="info", icon="i",
         )
     if pair.redundant and not redundant_shown:
         _render_redundant(pair, a_letter, b_letter)
@@ -270,7 +281,8 @@ def render_comparison(references: Sequence[Reference], key: str) -> Dict:
     pair = comparisons[(a_label, b_label)]
     a_letter, b_letter = labels[a_label], labels[b_label]
     st.html(pair_summary_html(pair, a_letter, b_letter))
-    render_pair_callouts(pair, a_letter, b_letter, redundant_shown=len(references) > 2)
+    render_pair_callouts(pair, a_letter, b_letter, redundant_shown=len(references) > 2,
+                         a_is_main=a_label == references[0].label)
 
     differences = sum(1 for g in pair.genes if g.kind != "same")
     show = st.segmented_control(

@@ -12,7 +12,7 @@ import pandas as pd
 import streamlit as st
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-from app.src.features.multi_ref import Reference, gene_owners, merged_features, summarize_choices, tag
+from app.src.features.multi_ref import SWITCH_MARGIN, Reference, gene_owners, merged_features, summarize_choices, tag
 from app.src.io.result_writer import summarize_counts
 from app.src.lifting.base import LiftedFeature, PASS_STATUSES
 from app.src.lifting.tblastn_lifter import process_one_query_record
@@ -1543,6 +1543,17 @@ def _render_references_card(total_records: int) -> None:
         caption = _tn("refs_caption", added, added=f"{added:,}") if added else _t("refs_caption_none")
         _render_section_title(_t("refs_title"), caption)
         st.html(multi_reference.cards_html(references, usage, total=len(choices) or total_records))
+        # Records that stayed on an earlier reference although another fit
+        # them a little better (under the switch margin).
+        kept = {choice.chosen for choice in choices.values() if choice.kept_over is not None}
+        kept_count = sum(1 for choice in choices.values() if choice.kept_over is not None)
+        if kept_count:
+            letters = _letters()
+            st.caption(_tn(
+                "refs_kept", kept_count, count=f"{kept_count:,}",
+                main=" / ".join(sorted(letters.get(label, label) for label in kept)),
+                margin=f"{SWITCH_MARGIN * 100:g}",
+            ))
         if boundary:
             _render_callout(
                 _tn("refs_boundary", len(boundary), count=len(boundary), genes=html.escape(", ".join(boundary))),

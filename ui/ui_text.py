@@ -177,6 +177,11 @@ UI_TEXT = {
             "gene can differ in length between records. If the output must be uniform, use references "
             "that agree on this boundary, or one reference."
         ),
+        "cmp_note_close": (
+            "{a} and {b} are {identity} identical in protein, less apart than the {margin} points of fit a "
+            "record needs to leave {a}: records without annotation will almost all use {a}. An annotated "
+            "record uses {b} when its annotation draws the genes the way {b} does."
+        ),
         "cmp_warn_redundant": (
             "{a} and {b} are nearly identical ({identity} protein identity, same genes and boundaries). "
             "The extra reference costs run time but will rarely change a result: a more distant strain "
@@ -337,6 +342,14 @@ UI_TEXT = {
             "<b>The references disagree on where 1 gene starts or ends</b> ({genes}). Genes lifted "
             "with tblastn take the boundaries of the record's own reference, so its length can differ "
             "between records that used different references. Filter the map by reference to compare them."
+        ),
+        "refs_kept": (
+            "{count} records kept {main} although another reference fit them up to {margin} points better: "
+            "too little to change how a record lifts. Each one's Why this reference shows the fits."
+        ),
+        "refs_kept_one": (
+            "1 record kept {main} although another reference fit it up to {margin} points better: "
+            "too little to change how a record lifts. Its Why this reference shows the fits."
         ),
         "refs_compare": "How the references differ",
         "refs_far_open": "Open a far record on the map",

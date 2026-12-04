@@ -290,3 +290,22 @@ def test_why_this_reference_says_when_the_main_one_was_kept():
     assert "B fits 0.6 points better, under the 2 needed to leave A" in kept
     switched = choice_html(ReferenceChoice("r", "NC_001437.1", [a, ReferenceFit("NC_001437.1", 0.95, 10, 10, 95.0, "tblastn")]), letters)
     assert "needed to leave" not in switched
+
+
+@requires_sample_data
+def test_results_count_the_records_that_kept_the_main_reference(ped_multi_run):
+    from app.src.features.multi_ref import ReferenceChoice, ReferenceFit
+
+    a, b = (ref.label for ref in ped_multi_run["references"])
+    record_id = ped_multi_run["all_results"][0][0]
+    choices = dict(ped_multi_run["reference_choices"])
+    choices[record_id] = ReferenceChoice(record_id, a, [
+        ReferenceFit(a, 0.900, 7, 7, 90.0, "annotation"), ReferenceFit(b, 0.906, 7, 7, 90.6, "annotation"),
+    ])
+    for other in choices:
+        if other != record_id:
+            choices[other] = ReferenceChoice(other, a, [ReferenceFit(a, 0.95, 7, 7, 95.0, "annotation")])
+    at = _app(stage="results", **{**ped_multi_run, "reference_choices": choices})
+    at.run()
+    _assert_clean(at)
+    assert any("1 record kept A although another reference fit it up to 2 points better" in c.value for c in at.caption)
