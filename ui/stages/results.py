@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from app.src.features.multi_ref import Reference, gene_owners, merged_features, summarize_choices, tag
 from app.src.io.result_writer import summarize_counts
 from app.src.lifting.base import LiftedFeature, PASS_STATUSES
 from app.src.lifting.tblastn_lifter import process_one_query_record
@@ -34,6 +35,7 @@ from ui.components import (
 )
 from app.src.lifting.gene_presence import NOT_IN_SEQUENCE, missing_genes_outside_record, nothing_located
 from ui import genome_map
+from ui import multi_reference
 from ui.fasta_names import FIELDS, MISSING, PRESETS, SEPARATORS, build_header, load_settings, make_unique, record_metadata, save_settings
 from ui.guide import FEATURE_COLUMN_HELP, _open_guide
 from ui.i18n import _t
@@ -150,6 +152,54 @@ def _method_tag(features: List[LiftedFeature]) -> str:
 Results = List[Tuple[str, List[LiftedFeature]]]
 
 
+# ── several references (app/src/features/multi_ref.py) ───────────────────
+# In a run with several references, ref_record / ref_features are the main
+# reference (A); each record was processed with its closest reference, named
+# in reference_choices, and every row carries the label of its reference.
+
+def _references() -> List[Reference]:
+    return multi_reference.run_references()
+
+
+def _letters() -> Dict[str, str]:
+    return multi_reference.letters_of(_references())
+
+
+def _run_features() -> List[Dict]:
+    """Every gene of the run: the main reference's, then those only another has."""
+    references = _references()
+    return merged_features(references) if references else (st.session_state.ref_features or [])
+
+
+def _record_reference(query_id: str) -> Optional[Reference]:
+    """The reference a record was processed with (None in a one-reference run)."""
+    references = _references()
+    if not references:
+        return None
+    choice = (st.session_state.get("reference_choices") or {}).get(query_id)
+    label = choice.chosen if choice is not None else None
+    return next((ref for ref in references if ref.label == label), references[0])
+
+
+def _reference_named(label: Optional[str]) -> Optional[Reference]:
+    return next((ref for ref in _references() if ref.label == label), None)
+
+
+def _own_rows(query_id: str, features: List[LiftedFeature]) -> List[int]:
+    """Indexes of the rows placed with the record's own reference: only their
+    reference coordinates share one genome (the rest come from another)."""
+    own = _record_reference(query_id)
+    if own is None:
+        return list(range(len(features)))
+    return [i for i, f in enumerate(features) if f.reference in (None, own.label)]
+
+
+def _own_strands(query_id: str) -> Dict[str, str]:
+    own = _record_reference(query_id)
+    features = own.features if own is not None else st.session_state.ref_features or []
+    return {f["name"]: f.get("strand") or "+" for f in features}
+
+
 def _choice_key(query_id: str, name: str) -> str:
     return f"{query_id}\x1f{name}"
 
@@ -179,9 +229,17 @@ def _run_views(all_results: Results) -> Tuple[Results, Results]:
     chosen = _chosen_results(all_results)
     lengths = {record.id: len(record.seq) for record in st.session_state.query_records or []}
     ref_strands = {f["name"]: f.get("strand", "+") for f in st.session_state.ref_features or []}
+    several = bool(_references())
     display = []
     for query_id, features in chosen:
-        outside = set(missing_genes_outside_record(features, lengths.get(query_id, 0), ref_strands))
+        if several:
+            # Placed against the record's own reference only; a row from another
+            # reference is there because it was found, so it is never outside.
+            own = _own_rows(query_id, features)
+            inside = missing_genes_outside_record([features[i] for i in own], lengths.get(query_id, 0), _own_strands(query_id))
+            outside = {own[i] for i in inside}
+        else:
+            outside = set(missing_genes_outside_record(features, lengths.get(query_id, 0), ref_strands))
         display.append((query_id, [
             dataclasses.replace(f, status=NOT_IN_SEQUENCE) if index in outside else f
             for index, f in enumerate(features)
@@ -309,7 +367,7 @@ def _record_length(query_id: str) -> int:
     return next((len(r.seq) for r in st.session_state.query_records or [] if r.id == query_id), 0)
 
 
-def _placement_html(lf: LiftedFeature) -> str:
+def _placement_html(lf: LiftedFeature, ref_letter: Optional[str] = None) -> str:
     def row(label: str, coords: str, length: str) -> str:
         return (
             "<div class='vl-place-row'>"
@@ -325,7 +383,8 @@ def _placement_html(lf: LiftedFeature) -> str:
     else:
         rows.append(row(_t("detail_record"), html.escape(_t("detail_not_placed")), ""))
     if lf.ref_start is not None and lf.ref_end is not None:
-        rows.append(row(_t("detail_reference"), f"{lf.ref_start:,}–{lf.ref_end:,}", f"{lf.ref_end - lf.ref_start + 1:,} nt"))
+        chip = multi_reference.chip_html(ref_letter) + " " if ref_letter else ""
+        rows.append(row(_t("detail_reference"), f"{chip}{lf.ref_start:,}–{lf.ref_end:,}", f"{lf.ref_end - lf.ref_start + 1:,} nt"))
     else:
         rows.append(row(_t("detail_reference"), html.escape(_t("detail_no_reference")), ""))
     share = _reference_share(lf)
@@ -419,12 +478,22 @@ def _render_feature_detail(query_id: str, lf: LiftedFeature, gene: str) -> None:
         NOT_IN_SEQUENCE: "not_in_sequence_help",
     }.get(lf.status)
     explain = f"<div class='vl-explain'>{html.escape(_t(explain_key))}</div>" if explain_key else ""
+    ref_letter = _letters().get(lf.reference) if lf.reference else None
+    own = _record_reference(query_id)
     with _card("feature_detail"):
         # Full width under the map: the facts on the left, the sequence beside
         # them (Streamlit stacks the two columns on a narrow screen).
         facts, sequence = st.columns([1, 1.15], gap="large") if lf.sequence else (st.container(), None)
         with facts:
-            st.html(head + _placement_html(lf) + _meters_html(lf) + _checks_html(lf) + explain)
+            st.html(head + _placement_html(lf, ref_letter) + _meters_html(lf) + _checks_html(lf) + explain)
+            if own is not None and lf.reference and lf.reference != own.label:
+                _render_callout(
+                    html.escape(_t(
+                        "detail_other_reference", letter=ref_letter or "?", label=lf.reference,
+                        own=f"{_letters().get(own.label, '?')} · {own.label}",
+                    )),
+                    tone="info", icon="+",
+                )
             note = _short_note(lf, _record_length(query_id))
             if note:
                 _render_callout(html.escape(note), tone="warn", icon="!")
@@ -458,31 +527,40 @@ def _run_row(query_id: str, name: str) -> Optional[LiftedFeature]:
     return None
 
 
-def _manual_lift(query_id: str) -> List[LiftedFeature]:
-    """tblastn over the whole record, as the pipeline would lift it (cached)."""
+def _lift_key(query_id: str, reference: Optional[str] = None) -> str:
+    """manual_lifts key: the record, and with several references the reference."""
+    return query_id if not _references() else f"{query_id}\x1f{reference or _record_reference(query_id).label}"
+
+
+def _manual_lift(query_id: str, reference: Optional[str] = None) -> List[LiftedFeature]:
+    """tblastn over the whole record, as the pipeline would lift it (cached).
+    With several references, against `reference` (default: the record's own)."""
     lifts = st.session_state.manual_lifts
-    if query_id not in lifts:
+    key = _lift_key(query_id, reference)
+    if key not in lifts:
         record = next(r for r in st.session_state.query_records if r.id == query_id)
-        lifts[query_id] = process_one_query_record(
-            ref_record=st.session_state.ref_record,
+        ref = _reference_named(reference) or _record_reference(query_id)
+        rows = process_one_query_record(
+            ref_record=ref.record if ref else st.session_state.ref_record,
             query_record=record,
-            ref_cds=st.session_state.ref_features,
-            ref_feature_type=st.session_state.ref_feature_type,
+            ref_cds=ref.features if ref else st.session_state.ref_features,
+            ref_feature_type=ref.feature_type if ref else st.session_state.ref_feature_type,
             min_coverage=st.session_state.min_coverage,
             min_identity=st.session_state.min_identity,
             evalue=st.session_state.evalue,
             rescue_window=st.session_state.rescue_window,
             quiet=True,
         )
-    return lifts[query_id]
+        lifts[key] = tag(rows, ref.label) if ref else rows
+    return lifts[key]
 
 
 def _record_placement_of(query_id: str) -> Tuple[int, bool, int]:
     """(offset, flipped, length) lining this record up with the reference (genome_map.record_placement)."""
     features = next((fs for rid, fs in st.session_state.all_results or [] if rid == query_id), [])
-    strands = {f["name"]: f.get("strand") or "+" for f in st.session_state.ref_features or []}
+    features = [features[i] for i in _own_rows(query_id, features)]
     length = _record_length(query_id)
-    offset, flipped = genome_map.record_placement(features, strands, length)
+    offset, flipped = genome_map.record_placement(features, _own_strands(query_id), length)
     return offset, flipped, length
 
 
@@ -490,6 +568,9 @@ def _reference_on_record(lf: LiftedFeature, query_id: str) -> Optional[Tuple[int
     """Where the reference gene falls on this record, by the record's offset to the reference."""
     if lf.ref_start is None or lf.ref_end is None:
         return None
+    own = _record_reference(query_id)
+    if own is not None and lf.reference not in (None, own.label):
+        return None  # another genome's coordinates: the record is not lined up with it
     offset, flipped, length = _record_placement_of(query_id)
     start, end = lf.ref_start - offset, lf.ref_end - offset
     return (length - end + 1, length - start + 1) if flipped else (start, end)
@@ -585,8 +666,8 @@ def _render_annotation_check(query_id: str, lf: LiftedFeature, gene: str) -> Non
     elif run_row is not None and run_row.annotation is not None:
         tblastn_row = run_row
         action = (_t("use_tblastn"), None)
-    elif query_id in st.session_state.manual_lifts:
-        alternative = next((f for f in _manual_lift(query_id) if f.name == lf.name), None)
+    elif _lift_key(query_id, lf.reference) in st.session_state.manual_lifts:
+        alternative = next((f for f in _manual_lift(query_id, lf.reference) if f.name == lf.name), None)
         if alternative is None or alternative.status not in PASS_STATUSES or alternative.query_start is None:
             lines.append(_t("check_tblastn_none", gene=gene, status=alternative.status if alternative else "no_hit"))
         else:
@@ -624,7 +705,7 @@ def _render_annotation_check(query_id: str, lf: LiftedFeature, gene: str) -> Non
         icon=":material/manage_search:", help=_t("check_with_tblastn_help"),
     ):
         with st.spinner(_t("checking_tblastn", record=query_id)):
-            _manual_lift(query_id)
+            _manual_lift(query_id, lf.reference)
         st.rerun()
 
 
@@ -651,6 +732,11 @@ def _sorted_records(
     """Matrix rows in the chosen order. Metric sorts put the lowest value first
     (that gene's when a gene column is open, else each record's lowest) and
     records without a value last; ties keep the run order."""
+    if sort == "margin":
+        # Several references: the records the references fit most alike first.
+        choices = st.session_state.get("reference_choices") or {}
+        margins = {q: choices[q].margin if q in choices else None for q in record_ids}
+        return sorted(record_ids, key=lambda q: (margins[q] is None, margins[q] or 0.0))
     if sort == "review":
         rank = {key: index for index, key in enumerate(HEALTH_ORDER)}
         return sorted(record_ids, key=lambda q: rank.get(health[q], len(rank)))
@@ -665,11 +751,29 @@ def _gene_labeler(ref_name_map: Optional[Dict[str, str]]):
 
 
 def _map_reference(ref_name_map: Optional[Dict[str, str]]) -> Dict:
+    """The reference bar of the run: with several references, the main one's
+    genes plus, as ghosts, the genes only another reference has."""
+    references = _references()
+    if references:
+        return genome_map.union_reference_payload(references, _gene_labeler(ref_name_map))
     ref = st.session_state.ref_record
     return genome_map.reference_payload(
         ref.id, len(ref.seq), st.session_state.ref_features, st.session_state.ref_feature_type,
         _gene_labeler(ref_name_map),
     )
+
+
+def _own_reference_payload(query_id: str, ref_name_map: Optional[Dict[str, str]]) -> Optional[Dict]:
+    """The record's own reference as a map payload, its letter on it (several references)."""
+    own = _record_reference(query_id)
+    if own is None:
+        return None
+    payload = genome_map.reference_payload(
+        own.record.id, own.length, own.features, own.feature_type, _gene_labeler(ref_name_map),
+    )
+    payload["letter"] = _letters().get(own.label)
+    payload["refs"] = genome_map.reference_tags(_references())
+    return payload
 
 
 def _map_feature(features: List[LiftedFeature], gene: Optional[str]) -> Optional[LiftedFeature]:
@@ -699,10 +803,11 @@ def _on_tracks_select() -> None:
 
 
 def _export_gene_names() -> List[str]:
-    ref_name_map = _canonical_to_ref_map(st.session_state.ref_features) if st.session_state.use_ref_names else None
+    features = _run_features()
+    ref_name_map = _canonical_to_ref_map(features) if st.session_state.use_ref_names else None
     return sorted({
         (ref_name_map.get(f.get("name"), f.get("name")) if ref_name_map else f.get("name"))
-        for f in st.session_state.ref_features
+        for f in features
         if f.get("name")
     })
 
@@ -712,7 +817,7 @@ def _on_pick() -> None:
     if not name:
         return
     if st.session_state.use_ref_names:
-        name = _canonical_to_ref_map(st.session_state.ref_features).get(name, name)
+        name = _canonical_to_ref_map(_run_features()).get(name, name)
     chosen = set(st.session_state.get("fasta_genes") or [])
     chosen ^= {name}
     st.session_state.fasta_genes = [gene for gene in _export_gene_names() if gene in chosen]
@@ -767,10 +872,31 @@ def _render_gene_focus(gene: str, display_results: Results, ref: Dict, label_of)
     to_check = [(qid, f) for qid, f in placed if f.status in REVIEW_STATUSES or genome_map.is_much_shorter(f)]
 
     facts = []
-    if ref_gene:
+    references = _references()
+    if ref_gene and len(ref_gene) > 5 and ref_gene[5]:
+        # A gene only another reference has: its own coordinates there.
+        owner = _reference_named(gene_owners(references).get(gene))
+        feature = next((f for f in owner.features if f["name"] == gene), None) if owner else None
+        if feature:
+            start, end = int(feature["start"]), int(feature["end"])
+            facts.append(f"{ref_gene[5]} · " + _t("map_focus_ref", start=f"{start:,}", end=f"{end:,}", length=f"{end - start + 1:,}"))
+    elif ref_gene:
         facts.append(_t("map_focus_ref", start=f"{ref_gene[1]:,}", end=f"{ref_gene[2]:,}", length=f"{ref_gene[2] - ref_gene[1] + 1:,}"))
     if lengths:
         facts.append(_t("map_focus_median", length=f"{lengths[len(lengths) // 2]:,}"))
+    if references:
+        # The placed length per reference: where references cut a gene
+        # differently, this is where it shows.
+        letters = _letters()
+        by_ref: Dict[str, List[int]] = {}
+        for _, f in placed:
+            if f.query_start is not None and f.query_end is not None and f.status in GOOD_STATUSES and f.reference:
+                by_ref.setdefault(f.reference, []).append(f.query_end - f.query_start + 1)
+        if len(by_ref) > 1:
+            facts.append(" · ".join(
+                f"{letters.get(label, '?')} {sorted(values)[len(values) // 2]:,} nt"
+                for label, values in sorted(by_ref.items(), key=lambda item: letters.get(item[0], "?"))
+            ))
     chips = "".join(
         f"<span class='vl-badge tone-{'neutral' if tone == 'absent' else tone}'>{html.escape(_t(f'map_tone_{tone}'))} · {tones[tone]:,}</span> "
         for tone in ("ok", "info", "warn", "danger", "neutral", "absent") if tones[tone]
@@ -803,7 +929,8 @@ def _render_gene_focus(gene: str, display_results: Results, ref: Dict, label_of)
 
 
 def _render_record_summary(record_id: str, features: List[LiftedFeature], length: int, health: str, ref: Dict, error: Optional[str]) -> None:
-    offset, flipped = genome_map.record_placement(features, genome_map.reference_strands(ref), length)
+    own = [features[i] for i in _own_rows(record_id, features)]
+    offset, flipped = genome_map.record_placement(own, genome_map.reference_strands(ref), length)
     statuses = Counter(f.status for f in features)
     with _card("map_summary"):
         st.html(
@@ -850,6 +977,10 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
     context = _per_run("map_context", lambda: _map_context(display_results, error_map))
     records, features_of, record_ids = context["records"], context["features_of"], context["record_ids"]
     health, counts = context["health"], context["counts"]
+    references = _references()
+    letters = _letters()
+    choices = st.session_state.get("reference_choices") or {}
+    reference_of = {query_id: choice.chosen for query_id, choice in choices.items()} if references else None
 
     with _card("map_overview"):
         with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
@@ -867,9 +998,23 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
                 key="map_health",
                 label_visibility="collapsed",
             )
+            ref_filter = "all"
+            if references:
+                ref_counts = Counter(reference_of.values())
+                ref_filter = st.selectbox(
+                    _t("map_ref_filter"),
+                    ["all"] + [ref.label for ref in references],
+                    format_func=lambda value: (
+                        _t("map_ref_all") if value == "all"
+                        else f"{letters[value]} · {value} · {ref_counts[value]:,}"
+                    ),
+                    key="map_ref",
+                    label_visibility="collapsed",
+                    width=230,
+                )
             sort = st.selectbox(
                 _t("map_sort"),
-                list(MAP_SORTS),
+                list(MAP_SORTS) + (["margin"] if references else []),
                 format_func=lambda key: _t(f"map_sort_{key}"),
                 key="map_sort",
                 label_visibility="collapsed",
@@ -894,22 +1039,24 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
                 [
                     query_id for query_id in record_ids
                     if (show == "all" or health[query_id] == show) and (not search or search in query_id.lower())
+                    and (ref_filter == "all" or reference_of.get(query_id) == ref_filter)
                 ],
                 sort, sort_gene, features_of, health,
             )
             return ordered, genome_map.matrix_payload(
                 ref, [(query_id, features_of[query_id], health[query_id]) for query_id in ordered], HEALTH_META,
+                reference_of=reference_of,
             )
 
         # Building ~100k cells takes a moment, so the rows are kept until the run,
         # a choice, the filter, the search or the sort changes; a click only
         # changes the selection, which is added on top.
         visible, payload = _per_run(
-            "map_matrix_cache", matrix, show, search, sort, sort_gene, st.session_state.use_ref_names,
+            "map_matrix_cache", matrix, show, search, sort, sort_gene, st.session_state.use_ref_names, ref_filter,
         )
         with title_slot:
             _render_section_title(
-                _t("map_matrix_title"),
+                _t("map_matrix_title_multi") if references else _t("map_matrix_title"),
                 _t("map_matrix_caption", shown=f"{len(visible):,}", total=f"{len(record_ids):,}"),
             )
         if st.session_state.get("map_record") not in features_of:
@@ -927,7 +1074,7 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
             on_select_change=_on_matrix_select,
             on_focus_change=_on_matrix_focus,
         )
-        st.caption(_t("map_matrix_legend"))
+        st.caption(_t("map_matrix_legend") + (_t("map_matrix_legend_multi") if references else ""))
         if focus:
             _render_gene_focus(focus, display_results, ref, label_of)
 
@@ -937,6 +1084,8 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
     record = records.get(record_id)
     length = len(record.seq) if record is not None else 0
     lf = _map_feature(features, st.session_state.get("map_gene"))
+    own = _record_reference(record_id)
+    track_ref = _own_reference_payload(record_id, ref_name_map) or ref
     with _card("map_record"):
         with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="top"):
             st.html(
@@ -944,7 +1093,9 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
                 f"<div class='vl-section-caption'>{html.escape(record.description if record is not None else '')}"
                 f" · {length:,} bp · {html.escape(METHOD_TAG_LABELS[_method_tag(features)])} "
                 f"<span class='vl-badge tone-{RECORD_HEALTH_TONE[health[record_id]]}'>"
-                f"{html.escape(RECORD_HEALTH_LABELS[health[record_id]])}</span></div>"
+                f"{html.escape(RECORD_HEALTH_LABELS[health[record_id]])}</span>"
+                + (f" {multi_reference.name_html(letters.get(own.label, '?'), own.label)}" if own is not None else "")
+                + "</div>"
             )
             steps = visible if record_id in visible else record_ids
             with st.container(horizontal=True, width="content", gap="small"):
@@ -952,6 +1103,8 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
                           on_click=_step_record, args=(steps, -1), disabled=len(steps) < 2)
                 st.button(_t("map_next"), icon=":material/chevron_right:", key="map_next",
                           on_click=_step_record, args=(steps, 1), disabled=len(steps) < 2)
+        if own is not None and record_id in choices:
+            st.html(multi_reference.choice_html(choices[record_id], letters))
         attention = [query_id for query_id in context["attention"] if query_id != record_id]
         if attention:
             st.pills(
@@ -967,7 +1120,8 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
             st.caption(f":material/arrow_downward: {_t('map_showing_gene', gene=label_of(lf.name) if label_of else lf.name)}")
         genome_map.render(
             genome_map.tracks_payload(
-                ref, record_id, length, features, selected=st.session_state.get("map_gene"), label_of=label_of,
+                track_ref, record_id, length, features, selected=st.session_state.get("map_gene"), label_of=label_of,
+                reference=own.label if own is not None else None, letters=letters,
             ),
             MAP_TRACKS_KEY,
             on_select_change=_on_tracks_select,
@@ -975,7 +1129,7 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
         st.caption(_t("map_tracks_legend"))
 
     if lf is None:
-        _render_record_summary(record_id, features, length, health[record_id], ref, error_map.get(record_id))
+        _render_record_summary(record_id, features, length, health[record_id], track_ref, error_map.get(record_id))
     else:
         _render_feature_detail(record_id, lf, label_of(lf.name) if label_of else lf.name)
 
@@ -1133,7 +1287,7 @@ def _render_export_view(
         # gene list: display names respect the use_ref_names toggle
         ref_gene_names = sorted({
             (ref_name_map.get(f.get("name"), f.get("name")) if ref_name_map else f.get("name"))
-            for f in st.session_state.ref_features
+            for f in _run_features()
             if f.get("name")
         })
 
@@ -1364,6 +1518,48 @@ def _render_check_banner(numbers: Dict) -> None:
     )
 
 
+def _open_far_record() -> None:
+    value = st.session_state.get("refs_far_jump")
+    if value:
+        st.session_state.map_record = value
+        st.session_state.results_view = _t("view_map")
+    st.session_state.refs_far_jump = None
+
+
+def _render_references_card(total_records: int) -> None:
+    """Several references: how many records used each, the records far from
+    all of them, and how the references differ (the Setup comparison)."""
+    references = _references()
+    if not references:
+        return
+    choices = st.session_state.get("reference_choices") or {}
+    far_identity = multi_reference.far_identity()
+    usage, far = summarize_choices([ref.label for ref in references], choices, far_identity)
+    added = sum(choice.added for choice in choices.values())
+    comparisons = multi_reference.comparisons_for(references)
+    boundary = sorted({gene for pair in comparisons.values() for gene in pair.boundary})
+    with _card("references"):
+        _render_section_title(_t("refs_title"), _t("refs_caption", added=f"{added:,}"))
+        st.html(multi_reference.cards_html(references, usage, total=len(choices) or total_records))
+        if boundary:
+            _render_callout(
+                _t("refs_boundary", count=len(boundary), genes=html.escape(", ".join(boundary))),
+                tone="warn", icon="!",
+            )
+        if far:
+            _render_callout(_t("refs_far", count=f"{len(far):,}", identity=f"{far_identity:.0f}%"), tone="warn", icon="!")
+            shown = far[:MAP_ATTENTION_LIMIT]
+            st.pills(
+                _t("refs_far_open"),
+                [record_id for record_id, _ in shown],
+                format_func=lambda record_id: f"{record_id} · {dict(shown)[record_id]:.1f}%",
+                key="refs_far_jump",
+                on_change=_open_far_record,
+            )
+        with st.expander(_t("refs_compare"), expanded=False):
+            multi_reference.render_comparison(references, "results")
+
+
 def stage_results():
     all_results, display_results = _run_views(st.session_state.all_results)
     run_errors  = st.session_state.run_errors or []
@@ -1372,7 +1568,7 @@ def stage_results():
     # build ref name map if user wants ref names as output
     # {canonical_key: ref_raw_name}  e.g. {"Lpro": "Lab", "3Cpro": "3C", ...}
     ref_name_map: Optional[Dict[str, str]] = (
-        _canonical_to_ref_map(st.session_state.ref_features)
+        _canonical_to_ref_map(_run_features())
         if st.session_state.use_ref_names else None
     )
 
@@ -1387,7 +1583,11 @@ def stage_results():
         guide=_open_guide,
     )
 
-    run_facts = [st.session_state.ref_record.id]
+    references = _references()
+    run_facts = [
+        " + ".join(f"{_letters()[ref.label]} {ref.label}" for ref in references) if references
+        else st.session_state.ref_record.id
+    ]
     if st.session_state.alias_config_path:
         run_facts.append(Path(st.session_state.alias_config_path).name)
     if st.session_state.use_ref_names:
@@ -1453,6 +1653,12 @@ def stage_results():
         st.error(_t("processing_error", count=failed_records))
         with st.expander(_t("processing_errors"), expanded=True):
             st.dataframe(pd.DataFrame(run_errors), width="stretch", hide_index=True)
+    reference_errors = st.session_state.get("reference_errors") or []
+    if reference_errors:
+        with st.expander(_t("refs_errors", count=len(reference_errors)), expanded=False):
+            st.dataframe(pd.DataFrame(reference_errors), width="stretch", hide_index=True)
+
+    _render_references_card(total_records)
 
     # Stateful tabs: only the open tab's content runs. The genome map opens first.
     map_tab, export_tab = st.tabs(

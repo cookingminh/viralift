@@ -28,6 +28,8 @@ FIELDS = {
     "start": "Start",
     "end": "End",
     "strand": "Strand",
+    # The reference the sequence was placed with: set only in a run with several references.
+    "reference": "Reference",
 }
 PRESETS = {
     "default": {"fields": ["accession", "gene", "start", "end", "strand"], "separator": "|", "missing": "NA"},
@@ -91,6 +93,7 @@ def build_header(
         "start": "" if feature.query_start is None else str(feature.query_start),
         "end": "" if feature.query_end is None else str(feature.query_end),
         "strand": feature.strand or "",
+        "reference": getattr(feature, "reference", None) or "",
     }
     parts = []
     for field in fields:
