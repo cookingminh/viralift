@@ -12,6 +12,9 @@ import shutil
 from pathlib import Path
 
 import pytest
+from Bio import SeqIO
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
 from streamlit.testing.v1 import AppTest
 
 import ui.fasta_names
@@ -99,6 +102,17 @@ def test_setup_step_renders_with_continue_disabled():
     _assert_clean(at)
     continue_button = next(button for button in at.button if button.label == "Continue")
     assert continue_button.disabled
+    assert any(caption.value == "Add a reference and a query file to continue." for caption in at.caption)
+
+
+def test_setup_names_the_one_file_still_missing(tmp_path):
+    query = tmp_path / "query.gb"
+    record = SeqRecord(Seq("ATG" * 40), id="Q1", name="Q1", annotations={"molecule_type": "DNA"})
+    SeqIO.write([record], query, "genbank")
+    at = _app(crawler_query_path=str(query))
+    at.run()
+    _assert_clean(at)
+    assert any(caption.value == "Add a reference to continue." for caption in at.caption)
 
 
 @pytest.mark.parametrize("label, key", [

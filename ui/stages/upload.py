@@ -18,7 +18,7 @@ from app.src.io.genbank_parser import load_genbank_records, load_single_genbank
 from app.src.io.run_logger import log_error
 from ui.components import _card, _render_callout, _render_page_intro, _render_section_title
 from ui.guide import _open_guide
-from ui.i18n import _t
+from ui.i18n import _t, _tn
 from ui.services import _load_excluded_names, _record_metadata_candidates, _save_upload, _scan_unknown_names, _scan_unknown_ref_names, _suggest_virus_name
 from ui.reference_library import (
     DETECT_BYTES,
@@ -203,6 +203,20 @@ def _reference_preview(saved_ref: Optional[Dict], ref_file) -> Optional[Dict]:
     return cache[key]
 
 
+def _missing_hint(mode: str, references: List[Reference], problems: List[str], has_ref: bool, has_query: bool) -> str:
+    """What still stands between the user and Continue, named."""
+    if mode == SEVERAL:
+        if problems:
+            return _t("hint_fix_refs")
+        need = max(0, 2 - len(references))
+        if not need:
+            return _t("hint_query")
+        return _tn("hint_refs" if has_query else "hint_refs_query", need, count=need)
+    if not has_ref and not has_query:
+        return _t("add_files_hint")
+    return _t("hint_query") if has_ref else _t("hint_ref")
+
+
 # ── several references ───────────────────────────────────────────────────
 
 def _render_multi_picker(query_key: Optional[str], query_virus: Optional[VirusMatch]) -> List[Dict]:
@@ -324,8 +338,9 @@ def _render_multi_preview(references: List[Reference], problems: List[str], leng
         main = references[0] if references else None
         caption = None
         if main is not None:
-            caption = _t(
+            caption = _tn(
                 "multi_caption",
+                len(references),
                 count=len(references),
                 level=main.feature_type,
                 source=Path(main.alias_config_path).name if main.alias_config_path else _t("ref_preview_no_alias"),
@@ -521,7 +536,7 @@ def stage_upload():
                 ref_label = saved_ref["id"] if saved_ref else ref_file.name
                 st.caption(_t("ready_to_run", ref=ref_label, query=query_label))
         else:
-            st.caption(_t("add_files_hint"))
+            st.caption(_missing_hint(mode, references, problems, bool(saved_ref or ref_file), has_query))
         run_clicked = st.button(
             _t("run_button"),
             icon=":material/arrow_forward:",

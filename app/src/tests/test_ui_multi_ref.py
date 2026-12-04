@@ -145,6 +145,7 @@ def test_references_of_different_viruses_are_refused(small_query):
     _assert_clean(at)
     assert "All references must be the same virus" in _page_html(at)
     assert next(button for button in at.button if button.label == "Continue").disabled
+    assert any(caption.value == "Fix the references above to continue." for caption in at.caption)
 
 
 @requires_sample_data
@@ -155,8 +156,14 @@ def test_one_reference_needs_a_second_to_compare(small_query):
     at.segmented_control(key="ref_mode").set_value("several").run()
     at.multiselect(key="multi_saved").set_value([ref_id]).run()
     _assert_clean(at)
-    assert "Add one more reference" in _page_html(at)
+    page = _page_html(at)
+    assert "Add one more reference" in page
+    assert "1 reference · " in page
     assert next(button for button in at.button if button.label == "Continue").disabled
+    # The hint by Continue says what is missing, not "a reference and a query file".
+    assert [caption.value for caption in at.caption if "to continue" in caption.value] == [
+        "Pick one more reference to continue."
+    ]
 
 
 @requires_sample_data
