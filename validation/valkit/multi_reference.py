@@ -7,8 +7,10 @@ lifted with tblastn against every reference once, and the same lifts are
 scored four ways on the same truth:
 
     single <ref>      every record from that one reference (run_pipeline's lift)
-    several           run_pipeline_multi: each record from the reference its
-                      tblastn fit chose, plus genes only another reference has
+    several           run_pipeline_multi as shipped: the main reference unless
+                      another fits the record clearly better (SWITCH_MARGIN),
+                      plus genes only another reference has
+    several, closest  the same with no margin: the strictly closest reference
     best per record   for each record the single reference that scored best on
                       it: the ceiling for any per-record choice
 
@@ -43,8 +45,11 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pandas as pd
 from Bio.SeqRecord import SeqRecord
 
+from dataclasses import replace
+
 from app.src.features.multi_ref import (
-    FAR_IDENTITY_PCT, Reference, fit_by_reference, gene_order, letter, load_references, merged_features, tag,
+    FAR_IDENTITY_PCT, SWITCH_MARGIN, Reference, fit_by_reference, gene_order, letter, load_references,
+    merged_features, tag,
 )
 from app.src.features.reference_compare import compare_references, describe
 from app.src.io.genbank_parser import load_genbank_records, load_single_genbank
@@ -57,6 +62,7 @@ from validation.valkit.paths import CONFIG
 from validation.valkit.truth import parse_validation_truth_features, ref_codon_checkable_genes
 
 SEVERAL = "several"
+CLOSEST = "several, closest"
 BEST = "best per record"
 
 
@@ -193,10 +199,15 @@ def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
                                 progress_callback=tick, lift_fn=lift)
     if bar is not None:
         bar.close()
-    several_rows = dict(lifted.all_results)
+    # The same lifts (cached) chosen with no margin, and the annotated path.
+    nearest = run_pipeline_multi(references, [_stripped(r) for r in records], main.alias_lookup,
+                                 replace(cfg, switch_margin=0.0), lift_fn=lift)
+    rows_of = {SEVERAL: dict(lifted.all_results), CLOSEST: dict(nearest.all_results)}
     annotated = run_pipeline_multi(references, records, main.alias_lookup, cfg, lift_fn=lift)
+    annotated_nearest = run_pipeline_multi(references, records, main.alias_lookup,
+                                           replace(cfg, switch_margin=0.0), lift_fn=lift)
 
-    configurations = [single(ref.label) for ref in references] + [SEVERAL, BEST]
+    configurations = [single(ref.label) for ref in references] + [SEVERAL, CLOSEST, BEST]
     correct: Dict[str, Dict[str, set]] = {config: {} for config in configurations}
     extra: Counter = Counter()
     pairs: List[Tuple[str, str]] = []
@@ -217,16 +228,19 @@ def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
             extras_by_reference[ref.label] = len(extra_genes(scored, set(genes)))
             extra[single(ref.label)] += extras_by_reference[ref.label]
             per_prediction.append(scored.assign(configuration=single(ref.label)))
-        scored = score_rows(rid, several_rows.get(rid, []), truth, codon_by_reference, main.label)
-        correct[SEVERAL][rid] = correct_genes(scored)
-        extra[SEVERAL] += len(extra_genes(scored, set(genes)))
-        per_prediction.append(scored.assign(configuration=SEVERAL))
+        for config in (SEVERAL, CLOSEST):
+            scored = score_rows(rid, rows_of[config].get(rid, []), truth, codon_by_reference, main.label)
+            correct[config][rid] = correct_genes(scored)
+            extra[config] += len(extra_genes(scored, set(genes)))
+            per_prediction.append(scored.assign(configuration=config))
         best = best_references(by_reference)
         correct[BEST][rid] = correct[single(best[0])][rid]
         extra[BEST] += extras_by_reference[best[0]]
 
         choice = lifted.reference_choices.get(rid)
+        choice_nearest = nearest.reference_choices.get(rid)
         by_annotation = annotated.reference_choices.get(rid)
+        by_annotation_nearest = annotated_nearest.reference_choices.get(rid)
         fits = fit_by_reference(choice.fits) if choice else {}
         row = {
             "record_id": rid,
@@ -238,18 +252,26 @@ def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
             "best": " ".join(letters[label] for label in best),
             "decisive": len(best) < len(references),
             "chosen_is_best": bool(choice) and choice.chosen in best,
+            "closest": letters.get(choice_nearest.chosen) if choice_nearest else None,
+            "closest_is_best": bool(choice_nearest) and choice_nearest.chosen in best,
             "by_annotation": letters.get(by_annotation.chosen) if by_annotation else None,
             "annotation_basis": by_annotation.basis if by_annotation else None,
             "annotation_is_best": bool(by_annotation) and by_annotation.chosen in best,
+            "by_annotation_closest": letters.get(by_annotation_nearest.chosen) if by_annotation_nearest else None,
+            "annotation_closest_is_best": bool(by_annotation_nearest) and by_annotation_nearest.chosen in best,
             "genes_from_other_references": choice.added if choice else 0,
         }
+        annotation_fits = fit_by_reference(by_annotation.fits) if by_annotation else {}
         for ref in references:
             fit = fits.get(ref.label)
             key = letters[ref.label]
             row[f"fit_{key}"] = round(fit.fit, 4) if fit else None
             row[f"identity_{key}"] = fit.identity if fit else None
             row[f"correct_{key}"] = by_reference[ref.label]
+            annotation_fit = annotation_fits.get(ref.label)
+            row[f"annotation_fit_{key}"] = round(annotation_fit.fit, 4) if annotation_fit else None
         row["correct_several"] = len(correct[SEVERAL][rid] & set(genes))
+        row["correct_closest"] = len(correct[CLOSEST][rid] & set(genes))
         per_record.append(row)
 
     per_record_df = pd.DataFrame(per_record)
@@ -263,11 +285,12 @@ def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
     for ref in references:
         values = per_record_df[f"identity_{letters[ref.label]}"].dropna()
         identity[single(ref.label)] = values
-    chosen_identity = [
-        per_record_df.loc[i, f"identity_{per_record_df.loc[i, 'chosen']}"]
-        for i in per_record_df.index if per_record_df.loc[i, "chosen"]
-    ]
-    identity[SEVERAL] = pd.Series(chosen_identity, dtype=float).dropna()
+    for config, column in ((SEVERAL, "chosen"), (CLOSEST, "closest")):
+        used = [
+            per_record_df.loc[i, f"identity_{per_record_df.loc[i, column]}"]
+            for i in per_record_df.index if per_record_df.loc[i, column]
+        ]
+        identity[config] = pd.Series(used, dtype=float).dropna()
     config_rows = []
     for config in configurations:
         ident = identity.get(config)
@@ -317,6 +340,9 @@ def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
     for _, row in per_record_df.iterrows():
         by_organism[row["organism"]][row["chosen"]] += 1
 
+    def count(frame: pd.DataFrame, column: str) -> int:
+        return int(frame[column].sum()) if len(frame) else 0
+
     return {
         "virus": ds["virus"],
         "references": [
@@ -330,11 +356,15 @@ def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
         "configurations": {row["configuration"]: {k: v for k, v in row.items() if k != "configuration"} for row in config_rows},
         "per_gene_group": groups,
         "choice": {
+            "switch_margin": SWITCH_MARGIN,
             "records_per_reference": dict(Counter(per_record_df["chosen"])) if len(per_record_df) else {},
+            "records_per_reference_closest": dict(Counter(per_record_df["closest"])) if len(per_record_df) else {},
             "decisive_records": int(len(decisive)),
-            "chosen_is_best": int(decisive["chosen_is_best"].sum()) if len(decisive) else 0,
+            "chosen_is_best": count(decisive, "chosen_is_best"),
+            "closest_is_best": count(decisive, "closest_is_best"),
             "annotation_decisive_records": int(len(annotation_decisive)),
-            "annotation_is_best": int(annotation_decisive["annotation_is_best"].sum()) if len(annotation_decisive) else 0,
+            "annotation_is_best": count(annotation_decisive, "annotation_is_best"),
+            "annotation_closest_is_best": count(annotation_decisive, "annotation_closest_is_best"),
             "annotation_agrees_with_tblastn": int((annotation_scored["by_annotation"] == annotation_scored["chosen"]).sum())
             if len(annotation_scored) else 0,
             "annotation_records": int(len(annotation_scored)),
@@ -354,7 +384,8 @@ def run_multi_reference_task(datasets: Dict[str, Dict], out_dir: Path, progress:
     result = {"task": "multi_reference", "engine": "viralift_multi_reference",
               "parameters": {"min_coverage": cfg.min_coverage, "min_identity": cfg.min_identity,
                              "evalue": cfg.evalue, "rescue_window": cfg.rescue_window,
-                             "iou_threshold": 0.90, "bp_tolerance": 6, "far_identity_pct": FAR_IDENTITY_PCT},
+                             "iou_threshold": 0.90, "bp_tolerance": 6, "far_identity_pct": FAR_IDENTITY_PCT,
+                             "switch_margin": SWITCH_MARGIN},
               "datasets": {}}
     for label, ds in datasets.items():
         if len(ds["references"]) < 2:
@@ -366,5 +397,6 @@ def run_multi_reference_task(datasets: Dict[str, Dict], out_dir: Path, progress:
         choice = entry["choice"]
         print(f"{label}: {entry['records']['scored']} records; shared / all genes: {line}; "
               f"choice best on {choice['chosen_is_best']}/{choice['decisive_records']} decisive records "
+              f"(closest: {choice['closest_is_best']}) "
               f"({entry['seconds']['total']}s)", flush=True)
     return result
