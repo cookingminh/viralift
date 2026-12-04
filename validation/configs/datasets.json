@@ -21,6 +21,63 @@
       "query": "PED/PED_100seqs.gb",
       "feature_level": "CDS",
       "notes": "PED_ref_2.gb is available as a second reference for multi-reference runs."
+    },
+    "ped_multi": {
+      "virus": "PEDV",
+      "references": [
+        "PED/PED_ref_1.gb",
+        "PED/PED_ref_2.gb"
+      ],
+      "query": "PED/PED_100seqs.gb",
+      "feature_level": "CDS",
+      "notes": "Several references (units/11_multi_reference). PZ105934.1 (isolate PEDV/CH/HNPDS/2025) and PV974486.1 (isolate AH2408); the query also holds both, and those two records are left out of the scoring."
+    },
+    "prrs_multi": {
+      "virus": "PRRSV",
+      "references": [
+        "PRRS/PRRS_ref_test.gb",
+        "PRRS/PRRS_MT746146_Anno.gb"
+      ],
+      "query": "PRRS/PRRS_100seq_anno.gb",
+      "feature_level": "CDS",
+      "notes": "Several references. PQ623173.1 (strain VR-2332) plus MT746146.1 (isolate JSYC20-05-1, 2020); neither is in the query."
+    },
+    "fmd_multi": {
+      "virus": "FMDV",
+      "references": [
+        "FMD/FMD_ref_test.gb",
+        "FMD/FMD_ref_Asia1_MF782478.gb",
+        "FMD/FMD_ref_A_OK318508.gb"
+      ],
+      "query": "FMD/FMD_100seq_anno.gb",
+      "feature_level": "mat_peptide",
+      "notes": "Several references, one per main serotype of the query (51 O, 29 Asia 1, 10 A): FJ175661.1 (O), MF782478.1 (Asia 1, isolate BAN/TA/Ma-167/2013) and OK318508.1 (A, isolate A/VIT/LAP04-11/2019_pro), the last two from NCBI nuccore, 12 mature peptides each, not in the query."
+    },
+    "jev_multi": {
+      "virus": "JEV",
+      "references": [
+        "JEV/JEV_ref_AF315119.gb",
+        "JEV/JEV_ref_NC_001437_refseq.gb"
+      ],
+      "query": "JEV/JEV_annotated.gb",
+      "feature_level": "mat_peptide",
+      "notes": "Several references that cut NS1/NS2A and NS4A/2K/NS4B differently (METHODOLOGY.md 8.1); NC_001437.1 also names anchC, pr, M, 2K and NS1'. The query holds NC_001437.1 itself, which is left out.",
+      "gene_groups": {
+        "boundary_agreed": [
+          "C",
+          "prM",
+          "E",
+          "NS2B",
+          "NS3",
+          "NS5"
+        ],
+        "boundary_split": [
+          "NS1",
+          "NS2A",
+          "NS4A",
+          "NS4B"
+        ]
+      }
     }
   }
 }

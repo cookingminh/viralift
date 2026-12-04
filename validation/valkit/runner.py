@@ -4,6 +4,7 @@ output folder.
 
     python -m validation.valkit.runner lifting_accuracy [--datasets prrs,fmd,ped]
                                                         [--label local] [--out validation/outputs]
+    python -m validation.valkit.runner multi_reference  [--datasets ped_multi,jev_multi]
 
 Writes validation/outputs/<run_id>/ with
 
@@ -32,7 +33,7 @@ from typing import Dict, List, Optional, Sequence
 from validation.valkit.paths import OUTPUTS, ROOT
 from validation.valkit.datasets import load_datasets
 
-TASKS = ("lifting_accuracy", "pipeline_end_to_end", "reattribute")
+TASKS = ("lifting_accuracy", "pipeline_end_to_end", "reattribute", "multi_reference")
 
 
 def _cmd(args: List[str]) -> str:
@@ -255,7 +256,9 @@ def run_pipeline_end_to_end_task(datasets: Dict[str, Dict], out_dir: Path, progr
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("task", choices=TASKS)
-    parser.add_argument("--datasets", default="prrs,fmd,ped", help="Comma-separated labels from configs/datasets.json")
+    parser.add_argument("--datasets", default=None,
+                        help="Comma-separated labels from configs/datasets.json. Default: prrs,fmd,ped; "
+                             "for multi_reference, every dataset with more than one reference")
     parser.add_argument("--label", default="local", help="Environment tag for the run id, e.g. local or docker")
     parser.add_argument("--out", default=str(OUTPUTS), help="Output root (default validation/outputs)")
     parser.add_argument("--axes", default="forward",
@@ -269,8 +272,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         raise SystemExit(f"unknown axis in {args.axes!r}; use forward and/or rc")
 
     all_datasets = load_datasets()
+    labels = args.datasets or (
+        ",".join(label for label, ds in all_datasets.items() if len(ds["references"]) > 1)
+        if args.task == "multi_reference" else "prrs,fmd,ped"
+    )
     chosen = {}
-    for label in args.datasets.split(","):
+    for label in labels.split(","):
         label = label.strip()
         if label not in all_datasets:
             raise SystemExit(f"unknown dataset {label!r}; known: {sorted(all_datasets)}")
@@ -300,6 +307,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     started = time.time()
     if args.task == "lifting_accuracy":
         result = run_lifting_accuracy_task(chosen, out_dir, progress=not args.no_progress, axes=axes)
+    elif args.task == "multi_reference":
+        from validation.valkit.multi_reference import run_multi_reference_task
+        result = run_multi_reference_task(chosen, out_dir, progress=not args.no_progress)
     else:
         result = run_pipeline_end_to_end_task(chosen, out_dir, progress=not args.no_progress)
 

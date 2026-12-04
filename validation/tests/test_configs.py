@@ -9,7 +9,8 @@ from validation.valkit.paths import CONFIGS, ROOT
 
 def test_dataset_config_is_well_formed():
     datasets = load_datasets()
-    assert set(datasets) == {"prrs", "fmd", "ped"}
+    # The three original viruses must stay; JEV and any later virus may be added.
+    assert {"prrs", "fmd", "ped"} <= set(datasets)
     for label, ds in datasets.items():
         assert ds["references"] and ds["query"] and ds["feature_level"] in ("CDS", "mat_peptide")
 
