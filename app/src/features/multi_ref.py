@@ -97,6 +97,32 @@ def load_reference(
     )
 
 
+def load_references(
+    records: Sequence[SeqRecord],
+    alias_config_arg: Optional[str],
+    alias_registry_arg: str,
+) -> List[Reference]:
+    """The references of one run, the first being the main one.
+
+    One vocabulary for every reference: the main one's alias config, unless
+    `alias_config_arg` names one. A reference the registry recognises as
+    another virus than the main one is refused (ValueError).
+    """
+    primary = load_reference(records[0], alias_config_arg, alias_registry_arg)
+    config = alias_config_arg or (str(primary.alias_config_path) if primary.alias_config_path else None)
+    references = [primary]
+    for record in records[1:]:
+        detected = load_reference(record, None, alias_registry_arg)
+        if not alias_config_arg and detected.virus_name and primary.virus_name and detected.virus_name != primary.virus_name:
+            raise ValueError(
+                f"Extra reference {detected.label} is {detected.virus_name}, but the main reference "
+                f"{primary.label} is {primary.virus_name}: all references must be the same virus."
+            )
+        references.append(detected if detected.alias_config_path == primary.alias_config_path
+                          else load_reference(record, config, alias_registry_arg))
+    return references
+
+
 def reference_set_problems(refs: Sequence[Reference]) -> List[str]:
     """Why these references cannot be used together (empty when they can).
 

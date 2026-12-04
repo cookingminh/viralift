@@ -4,7 +4,7 @@ from pathlib import Path
 from tqdm import tqdm
 
 from app.src.alias.alias_registry import DEFAULT_REGISTRY_PATH
-from app.src.features.multi_ref import FAR_IDENTITY_PCT, MAX_REFERENCES, load_reference, summarize_choices
+from app.src.features.multi_ref import FAR_IDENTITY_PCT, MAX_REFERENCES, load_references, summarize_choices
 from app.src.features.ref_loader import prepare_reference_features
 from app.src.features.reference_compare import compare_references, describe
 from app.src.io.genbank_parser import load_single_genbank, load_genbank_records
@@ -187,21 +187,10 @@ def main() -> None:
 def main_multi(args: argparse.Namespace, outdir: Path) -> None:
     """--reference plus --extra-reference: each record against its closest reference."""
     paths = [Path(args.reference)] + [Path(p) for p in args.extra_reference]
-    records = [load_single_genbank(path) for path in paths]
-    primary = load_reference(records[0], args.alias_config, args.alias_registry)
-    # One vocabulary for every reference: the main one's alias config, unless
-    # --alias-config names one. An extra reference of another virus is refused.
-    config = args.alias_config or (str(primary.alias_config_path) if primary.alias_config_path else None)
-    references = [primary]
-    for record in records[1:]:
-        detected = load_reference(record, None, args.alias_registry)
-        if not args.alias_config and detected.virus_name and primary.virus_name and detected.virus_name != primary.virus_name:
-            raise ValueError(
-                f"Extra reference {detected.label} is {detected.virus_name}, but the main reference "
-                f"{primary.label} is {primary.virus_name}: all references must be the same virus."
-            )
-        references.append(detected if detected.alias_config_path == primary.alias_config_path
-                          else load_reference(record, config, args.alias_registry))
+    # One vocabulary for every reference (the main one's alias config, unless
+    # --alias-config names one); an extra reference of another virus is refused.
+    references = load_references([load_single_genbank(path) for path in paths], args.alias_config, args.alias_registry)
+    primary = references[0]
     query_records = load_genbank_records(Path(args.query))
     if not query_records:
         raise ValueError("No query records found.")
