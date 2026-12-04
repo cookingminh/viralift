@@ -109,9 +109,10 @@ UI_TEXT = {
         "ref_mode_one": "One reference",
         "ref_mode_multi": "Several references",
         "ref_mode_help": (
-            "Several references: each query record is processed with the reference closest to it, "
-            "and a gene only one reference has is still found. Worth it when the query spans "
-            "genotypes or lineages that one reference does not represent well."
+            "Several references: a query record is processed with another reference when it is "
+            "clearly closer to it than the main one, and a gene only one reference has is still found. "
+            "Worth it when the query spans genotypes or lineages that one reference does not "
+            "represent well."
         ),
         "multi_saved": "Saved references",
         "multi_saved_placeholder": "Pick saved references",
@@ -119,10 +120,13 @@ UI_TEXT = {
         "multi_upload": "Or upload GenBank files",
         "multi_main": "Main reference (A)",
         "multi_main_help": (
-            "The main reference sets the gene order and wins ties. A record nothing can be compared "
-            "for uses it."
+            "The main reference sets the gene order, and a record keeps it unless another reference "
+            "fits it clearly better ({margin} points of fit). A record nothing can be compared for uses it."
         ),
-        "multi_hint": "Pick 2 to {max} references of the same virus. Each record uses the one closest to it.",
+        "multi_hint": (
+            "Pick 2 to {max} references of the same virus. A record uses the main one unless another "
+            "is clearly closer to it."
+        ),
         "multi_suggested": "Pre-selected: the saved {virus} references.",
         "multi_need_more": "Add one more reference to see how they differ.",
         "multi_title": "Your references and how they differ",
@@ -141,7 +145,8 @@ UI_TEXT = {
         "ref_role_main": "Main",
         "ref_role_extra": "Extra",
         "ref_card_genes": "{count} {level} genes",
-        "ref_card_use": "<b>{count}</b> record(s) · {share}",
+        "ref_card_use": "<b>{count}</b> records · {share}",
+        "ref_card_use_one": "<b>1</b> record · {share}",
         "ref_card_use_identity": " · median identity <b>{identity}</b>",
         "cmp_absent": "absent",
         "cmp_kind_same": "Same",
@@ -161,10 +166,16 @@ UI_TEXT = {
         "cmp_sum_only_both": "genes only one has ({count_a} in {a}, {count_b} in {b})",
         "cmp_sum_only_none": "genes only one has",
         "cmp_warn_boundary": (
-            "{count} gene(s) start or end at different places in {a} and {b}: {genes}. A record lifted "
+            "{count} genes start or end at different places in {a} and {b}: {genes}. A record lifted "
             "against {a} gets {a}'s boundaries for them, one lifted against {b} gets {b}'s, so the same "
             "gene can differ in length between records. If the output must be uniform, use references "
             "that agree on these boundaries, or one reference."
+        ),
+        "cmp_warn_boundary_one": (
+            "1 gene starts or ends at different places in {a} and {b}: {genes}. A record lifted "
+            "against {a} gets {a}'s boundaries for it, one lifted against {b} gets {b}'s, so the same "
+            "gene can differ in length between records. If the output must be uniform, use references "
+            "that agree on this boundary, or one reference."
         ),
         "cmp_warn_redundant": (
             "{a} and {b} are nearly identical ({identity} protein identity, same genes and boundaries). "
@@ -195,6 +206,11 @@ UI_TEXT = {
         "choice_facts": "{passed} of {expected} genes · {identity} identity",
         "choice_closest": "Used",
         "choice_close_call": "A close call: the references fit this record almost equally, so either gives near-identical results.",
+        "choice_kept": (
+            "{other} fits {points} points better, under the {margin} needed to leave {chosen}: references "
+            "this close lift a record alike, and switching would only change which reference's gene "
+            "boundaries it gets."
+        ),
         "choice_default_note": "No annotated gene could be compared, so the record uses the main reference.",
         "choice_fit_help": (
             "Fit, 0-100: the share of the reference's genes found on the record, weighted by protein "
@@ -296,25 +312,40 @@ UI_TEXT = {
         # ── results · several references ─────────────────────────────
         "refs_title": "References used",
         "refs_caption": (
-            "Each record was processed with the reference closest to it. "
-            "{added} gene(s) came from a reference other than the record's own."
+            "A record used the main reference unless another fit it clearly better. "
+            "{added} genes came from a reference other than the record's own."
+        ),
+        "refs_caption_none": "A record used the main reference unless another fit it clearly better.",
+        "refs_caption_one": (
+            "A record used the main reference unless another fit it clearly better. "
+            "1 gene came from a reference other than the record's own."
         ),
         "refs_far": (
-            "<b>{count} record(s) are far from every reference</b> (under {identity} protein identity to "
+            "<b>{count} records are far from every reference</b> (under {identity} protein identity to "
             "the closest). A reference closer to them would place their genes better."
         ),
+        "refs_far_one": (
+            "<b>1 record is far from every reference</b> (under {identity} protein identity to "
+            "the closest). A reference closer to it would place its genes better."
+        ),
         "refs_boundary": (
-            "<b>The references disagree on where {count} gene(s) start or end</b> ({genes}). Genes lifted "
+            "<b>The references disagree on where {count} genes start or end</b> ({genes}). Genes lifted "
             "with tblastn take the boundaries of the record's own reference, so their length can differ "
+            "between records that used different references. Filter the map by reference to compare them."
+        ),
+        "refs_boundary_one": (
+            "<b>The references disagree on where 1 gene starts or ends</b> ({genes}). Genes lifted "
+            "with tblastn take the boundaries of the record's own reference, so its length can differ "
             "between records that used different references. Filter the map by reference to compare them."
         ),
         "refs_compare": "How the references differ",
         "refs_far_open": "Open a far record on the map",
-        "refs_errors": "{count} lift(s) against one reference failed; those records kept the other references' result.",
+        "refs_errors": "{count} lifts against one reference failed; those records kept the other references' result.",
+        "refs_errors_one": "1 lift against one reference failed; that record kept the other references' result.",
         "map_ref_filter": "Reference",
         "map_ref_all": "All references",
         "map_sort_margin": "Sort: closest call between references first",
-        "map_matrix_title_multi": "Every record against its closest reference",
+        "map_matrix_title_multi": "Every record against the reference it used",
         "map_matrix_legend_multi": (
             " · Each row's letter is the reference it used; italic columns are genes only another reference has."
         ),
@@ -322,7 +353,7 @@ UI_TEXT = {
         "detail_other_reference": (
             "This gene comes from reference {letter} ({label}): the record's own reference ({own}) does not have it."
         ),
-        "running_multi": "{count} references: each record is placed with the one closest to it.",
+        "running_multi": "{count} references: each record is placed with the main one, or another that is clearly closer.",
         "topbar_refs_more": "+{count} ref",
         # ── annotation check ─────────────────────────────────────────
         "check_confirmed": "Matches reference",

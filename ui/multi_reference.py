@@ -12,6 +12,7 @@ import streamlit as st
 
 from app.src.features.multi_ref import (
     FAR_IDENTITY_PCT,
+    SWITCH_MARGIN,
     Reference,
     ReferenceChoice,
     letter,
@@ -25,7 +26,7 @@ from app.src.lifting.tblastn_lifter import translate_feature
 from ui import genome_map
 from ui.components import _esc, _render_callout
 from ui.fasta_names import record_metadata
-from ui.i18n import _t
+from ui.i18n import _t, _tn
 
 
 def run_references() -> List[Reference]:
@@ -81,7 +82,7 @@ def cards_html(references: Sequence[Reference], usage: Optional[Dict] = None, to
             entry = usage.get(ref.label)
             count = entry.records if entry else 0
             share = count / total if total else 0.0
-            note = _t("ref_card_use", count=f"{count:,}", share=f"{share:.0%}")
+            note = _tn("ref_card_use", count, count=f"{count:,}", share=f"{share:.0%}")
             if entry and entry.median_identity is not None:
                 note += _t("ref_card_use_identity", identity=f"{entry.median_identity:.1f}%")
             use = (
@@ -196,7 +197,7 @@ def render_pair_callouts(pair: PairComparison, a_letter: str, b_letter: str, red
     """What the differences mean for the run, most consequential first."""
     if pair.boundary:
         _render_callout(
-            html.escape(_t("cmp_warn_boundary", count=len(pair.boundary), genes=_join(pair.boundary), a=a_letter, b=b_letter)),
+            html.escape(_tn("cmp_warn_boundary", len(pair.boundary), count=len(pair.boundary), genes=_join(pair.boundary), a=a_letter, b=b_letter)),
             tone="warn", icon="!",
         )
     if pair.redundant and not redundant_shown:
@@ -308,8 +309,15 @@ def choice_html(choice: ReferenceChoice, letters: Dict[str, str]) -> str:
             + "</span></div>"
         )
     margin = choice.margin
+    kept_over = choice.kept_over
     note = ""
-    if margin is not None and margin < 0.005:
+    if kept_over is not None:
+        note = "<div class='vl-fit-note'>" + _esc(_t(
+            "choice_kept", other=letters.get(kept_over.label, kept_over.label),
+            chosen=letters.get(choice.chosen, choice.chosen), margin=f"{SWITCH_MARGIN * 100:g}",
+            points=f"{(kept_over.fit - (choice.fit_of(choice.chosen).fit)) * 100:.1f}",
+        )) + "</div>"
+    elif margin is not None and margin < 0.005:
         note = f"<div class='vl-fit-note'>{_esc(_t('choice_close_call'))}</div>"
     elif choice.basis == "default":
         note = f"<div class='vl-fit-note'>{_esc(_t('choice_default_note'))}</div>"

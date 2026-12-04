@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from Bio import SeqIO
 from app.src.alias.alias_bootstrap import build_seed_alias_config_from_ref
-from app.src.features.multi_ref import MAX_REFERENCES, Reference, load_reference, merged_features, reference_set_problems
+from app.src.features.multi_ref import (
+    MAX_REFERENCES, SWITCH_MARGIN, Reference, load_reference, merged_features, reference_set_problems,
+)
 from app.src.features.ref_loader import prepare_reference_features
 from app.src.io.genbank_parser import load_genbank_records, load_single_genbank
 from app.src.io.run_logger import log_error
@@ -247,7 +249,7 @@ def _render_multi_picker(query_key: Optional[str], query_virus: Optional[VirusMa
             keys,
             format_func=lambda key: names[key],
             key="multi_main",
-            help=_t("multi_main_help"),
+            help=_t("multi_main_help", margin=f"{SWITCH_MARGIN * 100:g}"),
         )
         sources.sort(key=lambda source: source["key"] != main)
     note = st.session_state.get("multi_suggested_note")

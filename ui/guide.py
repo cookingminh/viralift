@@ -36,9 +36,10 @@ PAGE_GUIDES: Dict[str, Dict[str, object]] = {
                 "Switch to **Several references** when the query spans genotypes or lineages one "
                 "reference does not represent well. Pick 2-4 references of the same virus (the saved "
                 "ones for the query's virus are picked for you) and choose the **main** one: it sets the "
-                "gene order and wins ties. Each record is then processed with the reference closest to "
-                "it, and a gene only one reference has is still found. Unannotated records are lifted "
-                "against every reference, so the run takes about that many times longer."
+                "gene order, and a record keeps it unless another reference fits the record clearly "
+                "better (references a point apart lift alike, so a record does not switch on noise). A "
+                "gene only one reference has is still found. Unannotated records are lifted against every "
+                "reference, so the run takes about that many times longer."
             )),
             ("See how the references differ", (
                 "With several references, **Your references and how they differ** stacks them on one "

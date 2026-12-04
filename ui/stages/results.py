@@ -38,7 +38,7 @@ from ui import genome_map
 from ui import multi_reference
 from ui.fasta_names import FIELDS, MISSING, PRESETS, SEPARATORS, build_header, load_settings, make_unique, record_metadata, save_settings
 from ui.guide import FEATURE_COLUMN_HELP, _open_guide
-from ui.i18n import _t
+from ui.i18n import _t, _tn
 from ui.services import _canonical_to_ref_map, _results_to_df
 from ui.state import GOOD_STATUSES, REVIEW_STATUSES, _reset
 
@@ -735,8 +735,9 @@ def _sorted_records(
     if sort == "margin":
         # Several references: the records the references fit most alike first.
         choices = st.session_state.get("reference_choices") or {}
+        # Closest call: the two best fits nearest each other, whichever was used.
         margins = {q: choices[q].margin if q in choices else None for q in record_ids}
-        return sorted(record_ids, key=lambda q: (margins[q] is None, margins[q] or 0.0))
+        return sorted(record_ids, key=lambda q: (margins[q] is None, abs(margins[q] or 0.0)))
     if sort == "review":
         rank = {key: index for index, key in enumerate(HEALTH_ORDER)}
         return sorted(record_ids, key=lambda q: rank.get(health[q], len(rank)))
@@ -1539,15 +1540,16 @@ def _render_references_card(total_records: int) -> None:
     comparisons = multi_reference.comparisons_for(references)
     boundary = sorted({gene for pair in comparisons.values() for gene in pair.boundary})
     with _card("references"):
-        _render_section_title(_t("refs_title"), _t("refs_caption", added=f"{added:,}"))
+        caption = _tn("refs_caption", added, added=f"{added:,}") if added else _t("refs_caption_none")
+        _render_section_title(_t("refs_title"), caption)
         st.html(multi_reference.cards_html(references, usage, total=len(choices) or total_records))
         if boundary:
             _render_callout(
-                _t("refs_boundary", count=len(boundary), genes=html.escape(", ".join(boundary))),
+                _tn("refs_boundary", len(boundary), count=len(boundary), genes=html.escape(", ".join(boundary))),
                 tone="warn", icon="!",
             )
         if far:
-            _render_callout(_t("refs_far", count=f"{len(far):,}", identity=f"{far_identity:.0f}%"), tone="warn", icon="!")
+            _render_callout(_tn("refs_far", len(far), count=f"{len(far):,}", identity=f"{far_identity:.0f}%"), tone="warn", icon="!")
             shown = far[:MAP_ATTENTION_LIMIT]
             st.pills(
                 _t("refs_far_open"),
@@ -1655,7 +1657,7 @@ def stage_results():
             st.dataframe(pd.DataFrame(run_errors), width="stretch", hide_index=True)
     reference_errors = st.session_state.get("reference_errors") or []
     if reference_errors:
-        with st.expander(_t("refs_errors", count=len(reference_errors)), expanded=False):
+        with st.expander(_tn("refs_errors", len(reference_errors), count=len(reference_errors)), expanded=False):
             st.dataframe(pd.DataFrame(reference_errors), width="stretch", hide_index=True)
 
     _render_references_card(total_records)

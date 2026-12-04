@@ -211,7 +211,7 @@ def test_results_show_which_reference_each_record_used(ped_multi_run):
     _assert_clean(at)
     page = _page_html(at)
     assert "References used" in page
-    assert "Every record against its closest reference" in page
+    assert "Every record against the reference it used" in page
     # The record card says which reference it used, and why.
     assert "Why this reference" in page
 
@@ -277,3 +277,16 @@ def test_a_gene_from_another_reference_says_so(ped_multi_run):
     at.run()
     _assert_clean(at)
     assert "comes from reference" in _page_html(at)
+
+
+def test_why_this_reference_says_when_the_main_one_was_kept():
+    from app.src.features.multi_ref import ReferenceChoice, ReferenceFit
+    from ui.multi_reference import choice_html
+
+    a = ReferenceFit("AF315119.1", 0.900, 10, 10, 90.0, "tblastn")
+    b = ReferenceFit("NC_001437.1", 0.906, 10, 10, 90.6, "tblastn")
+    letters = {"AF315119.1": "A", "NC_001437.1": "B"}
+    kept = choice_html(ReferenceChoice("r", "AF315119.1", [a, b]), letters)
+    assert "B fits 0.6 points better, under the 2 needed to leave A" in kept
+    switched = choice_html(ReferenceChoice("r", "NC_001437.1", [a, ReferenceFit("NC_001437.1", 0.95, 10, 10, 95.0, "tblastn")]), letters)
+    assert "needed to leave" not in switched
