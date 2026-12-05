@@ -10,7 +10,9 @@ Writes validation/outputs/<run_id>/ with
     manifest.json           commit, environment, tool versions, parameters
     summary.json            headline numbers per dataset (machine-readable)
     <dataset>/              per_prediction.tsv, per_gene.tsv, overall.tsv,
-                            truth_presence.tsv, ref_model.tsv
+                            truth_presence.tsv, ref_model.tsv, and
+                            per_gene_group.tsv where the dataset declares
+                            "gene_groups"
 
 and refreshes validation/outputs/latest/ (summary.json + manifest.json), which is
 the only run output tracked in git. run_id = <UTC time>_<commit>_<label>_<task>.
@@ -111,6 +113,7 @@ def run_lifting_accuracy_task(datasets: Dict[str, Dict], out_dir: Path, progress
     )
     from validation.valkit.datasets import load_reference_bundle
     from validation.valkit.engines.viralift import run_lifting_accuracy
+    from validation.valkit.report import summarize_gene_groups
     from validation.valkit.truth import parse_truth_features, ref_codon_checkable_genes
 
     cfg = PipelineConfig()
@@ -136,6 +139,11 @@ def run_lifting_accuracy_task(datasets: Dict[str, Dict], out_dir: Path, progress
             truth_presence.rename(columns={"gene": "ref_name"}), on=["record_id", "ref_name"], how="left")
         per_pred.to_csv(ds_out / "per_prediction.tsv", sep="\t", index=False)
         per_gene.to_csv(ds_out / "per_gene.tsv", sep="\t", index=False)
+        # Optional: accuracy per declared gene group (datasets.json "gene_groups"),
+        # so a virus whose records disagree on a boundary can be read per group.
+        gene_groups = summarize_gene_groups(per_gene, ds.get("gene_groups") or {})
+        if not gene_groups.empty:
+            gene_groups.to_csv(ds_out / "per_gene_group.tsv", sep="\t", index=False)
         overall.to_csv(ds_out / "overall.tsv", sep="\t", index=False)
         truth_presence.to_csv(ds_out / "truth_presence.tsv", sep="\t", index=False)
         ref_model.to_csv(ds_out / "ref_model.tsv", sep="\t", index=False)
@@ -174,6 +182,11 @@ def run_lifting_accuracy_task(datasets: Dict[str, Dict], out_dir: Path, progress
             "attribution": attribution_summary,
             "unscored_predictions": {"n": int(len(unscored)), **{str(k): int(v) for k, v in unscored_summary.items()}},
             "seconds": round(time.time() - t0, 1),
+            "per_gene_group": {
+                g["group"]: {"genes": g["genes"], "total": int(g["total"]),
+                             "coord_correct": int(g["coord_correct"]), "accuracy_pct": g["accuracy_pct"]}
+                for g in gene_groups.to_dict("records")
+            } if not gene_groups.empty else {},
             "per_gene": {
                 g["gene"]: {"total": int(g["total"]), "exact": int(g["exact"]), "coord_only": int(g["coord_only"]),
                             "failed": int(g["failed"]), "accuracy_pct": g["accuracy_pct"]}
