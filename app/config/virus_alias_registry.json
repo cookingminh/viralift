@@ -24,6 +24,16 @@
         "Porcine epidemic diarrhea virus"
       ],
       "alias_config": "app/config/porcine_epidemic_diarrhea_virus_alias.json"
+    },
+    {
+      "virus_name": "JEV",
+      "keywords": [
+        "japanese encephalitis virus",
+        "jev",
+        "japanese encephalitis",
+        "orthoflavivirus japonicum"
+      ],
+      "alias_config": "app/config/jev_alias.json"
     }
   ]
 }
