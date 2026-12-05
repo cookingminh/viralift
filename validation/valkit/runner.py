@@ -2,7 +2,7 @@
 Run one validation task over the configured datasets and write a run-stamped
 output folder.
 
-    python -m validation.valkit.runner lifting_accuracy [--datasets prrs,fmd,ped]
+    python -m validation.valkit.runner lifting_accuracy [--datasets prrs,fmd,ped,jev_annotated]
                                                         [--label local] [--out validation/outputs]
 
 Writes validation/outputs/<run_id>/ with
@@ -268,7 +268,10 @@ def run_pipeline_end_to_end_task(datasets: Dict[str, Dict], out_dir: Path, progr
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("task", choices=TASKS)
-    parser.add_argument("--datasets", default="prrs,fmd,ped", help="Comma-separated labels from configs/datasets.json")
+    # One primary benchmark per validated virus. The other JEV datasets (jev,
+    # jev_refseq) are comparisons, asked for by name.
+    parser.add_argument("--datasets", default="prrs,fmd,ped,jev_annotated",
+                        help="Comma-separated labels from configs/datasets.json")
     parser.add_argument("--label", default="local", help="Environment tag for the run id, e.g. local or docker")
     parser.add_argument("--out", default=str(OUTPUTS), help="Output root (default validation/outputs)")
     parser.add_argument("--axes", default="forward",
