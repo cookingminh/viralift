@@ -3,24 +3,105 @@
   "datasets": {
     "prrs": {
       "virus": "PRRSV",
-      "references": ["PRRS/PRRS_ref_test.gb"],
+      "references": [
+        "PRRS/PRRS_ref_test.gb"
+      ],
       "query": "PRRS/PRRS_100seq_anno.gb",
       "feature_level": "CDS",
       "notes": "Overlapping ORFs; ORF1b is a -1 frameshift product with no ATG start of its own."
     },
     "fmd": {
       "virus": "FMDV",
-      "references": ["FMD/FMD_ref_test.gb"],
+      "references": [
+        "FMD/FMD_ref_test.gb"
+      ],
       "query": "FMD/FMD_100seq_anno.gb",
       "feature_level": "mat_peptide",
       "notes": "Single polyprotein; mature peptides, no codon check."
     },
     "ped": {
       "virus": "PEDV",
-      "references": ["PED/PED_ref_1.gb"],
+      "references": [
+        "PED/PED_ref_1.gb"
+      ],
       "query": "PED/PED_100seqs.gb",
       "feature_level": "CDS",
       "notes": "PED_ref_2.gb is available as a second reference for multi-reference runs."
+    },
+    "jev": {
+      "virus": "JEV",
+      "references": [
+        "JEV/JEV_ref_AF315119.gb"
+      ],
+      "query": "JEV/JEV_100seqs.gb",
+      "feature_level": "mat_peptide",
+      "gene_groups": {
+        "boundary_agreed": [
+          "C",
+          "prM",
+          "E",
+          "NS2B",
+          "NS3",
+          "NS5"
+        ],
+        "boundary_split": [
+          "NS1",
+          "NS2A",
+          "NS4A",
+          "NS4B"
+        ]
+      },
+      "notes": "Single polyprotein, mature peptides. GenBank is split on two boundary conventions: this reference (SA14-14-2) annotates NS1 1245 nt / NS4A 801 nt, while NC_001437.1 and ~26% of records use 1056 / 447 (2K folded into NS4A). jev_refseq runs the same query against NC_001437.1 for that comparison."
+    },
+    "jev_annotated": {
+      "virus": "JEV",
+      "references": [
+        "JEV/JEV_ref_AF315119.gb"
+      ],
+      "query": "JEV/JEV_annotated.gb",
+      "feature_level": "mat_peptide",
+      "gene_groups": {
+        "boundary_agreed": [
+          "C",
+          "prM",
+          "E",
+          "NS2B",
+          "NS3",
+          "NS5"
+        ],
+        "boundary_split": [
+          "NS1",
+          "NS2A",
+          "NS4A",
+          "NS4B"
+        ]
+      },
+      "notes": "44 JEV genomes that carry all ten mature peptides \u2014 every one of the 730 near-complete JEV genomes on NCBI (txid11072) that does. JEV_100seqs.gb only scores 13 records, so this is the larger evaluable set."
+    },
+    "jev_refseq": {
+      "virus": "JEV",
+      "references": [
+        "JEV/JEV_ref_NC_001437_refseq.gb"
+      ],
+      "query": "JEV/JEV_100seqs.gb",
+      "feature_level": "mat_peptide",
+      "gene_groups": {
+        "boundary_agreed": [
+          "C",
+          "prM",
+          "E",
+          "NS2B",
+          "NS3",
+          "NS5"
+        ],
+        "boundary_split": [
+          "NS1",
+          "NS2A",
+          "NS4A",
+          "NS4B"
+        ]
+      },
+      "notes": "Same query as jev, lifted from the RefSeq, which splits 2K out and ends NS1 at the cleavage site."
     }
   }
 }
