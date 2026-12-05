@@ -555,3 +555,22 @@ def _plain_feature():
         name="A", source_name=None, ref_start=101, ref_end=400, strand="+", query_start=101, query_end=400,
         sequence="ATG", coverage=1.0, status="ok", method="tblastn",
     )
+
+
+@requires_sample_data
+def test_export_lists_the_genes_the_filters_leave_out(prrs_run):
+    at = _app(stage="results", results_view="Export", **prrs_run)
+    at.run()
+    _assert_clean(at)
+    passed = int(next(c.value for c in at.caption if "sequence(s) pass these filters" in c.value).split()[0])
+    picked = sum(
+        1 for _, features in prrs_run["all_results"] for f in features
+        if f.name in {r["name"] for r in prrs_run["ref_features"]}
+    )
+    tables = [t.value for t in at.dataframe if "Why left out" in t.value.columns]
+    left = tables[0] if tables else None
+    # Every picked gene is either exported or listed with its reason.
+    assert passed + (len(left) if left is not None else 0) == picked
+    if left is not None:
+        assert left["Why left out"].str.len().min() > 0
+        assert set(left["Record"]) <= {r.id for r in prrs_run["query_records"]}
