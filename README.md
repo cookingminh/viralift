@@ -65,13 +65,17 @@ One row per record, one column per reference gene, so a whole set can be reviewe
 
 The pass rate of each gene is shown under its name, and **Review next** jumps to the next problem. Keyboard: ↑ ↓ change record, ← → change gene, J / K jump between problems.
 
+A gene the reference itself has no start codon for, such as PRRSV ORF1b (a −1 frameshift product), passes without one.
+
 Clicking a cell opens the record and the gene underneath, without leaving the page. The genome map draws ribbons from each reference gene to where it landed. The gene panel shows coverage and identity against the run's thresholds, and the start, stop, frame and internal-stop checks. Below that are the sequence, the raw tblastn hit, and **Approve for export** or **Re-lift**.
 
 ![A record on the genome map, and one gene that needs review](docs/screenshots/record.png)
 
 ### Export
 
-Pick the genes on the reference and the output format (one file per gene, or all in one). Set the coverage and identity filters and how sequence names are built (for example `Accession|Gene|Start|End|Strand`). Every gene that a filter leaves out is listed, and clicking it shows that gene on the genome map with the reason. The full results table can also be exported as TSV.
+Pick the genes on the reference and the output format (one file per gene, or all in one). Set the coverage and identity filters and how sequence names are built (for example `Accession|Gene|Start|End|Strand`).
+
+Sequences the filters exclude are counted by reason (for example *1 excluded · 1 need review*). **View** lists them; selecting one shows it on the genome map against the reference. Genes that need review are exported once you approve them. The full results table can also be exported as TSV.
 
 ![Export: genes, filters, sequence names and downloads](docs/screenshots/export.png)
 
@@ -84,7 +88,7 @@ Each virus has its own alias config: a set of canonical gene names, each with it
 - keep keyword rules and excluded names, such as precursors or labels shared by several genes, that must never become a gene;
 - manage the saved references.
 
-Every edit is saved at once and writes a backup.
+Changes save automatically, with a backup.
 
 ![Alias manager: canonical genes and their aliases](docs/screenshots/aliases.png)
 
@@ -96,11 +100,14 @@ Fetch genomes for a virus from NCBI by organism or an NCBI search query, with fi
 
 ### Settings
 
-- **NCBI:** your email and an optional API key, for faster downloads.
-- **LLM alias review:** turn it on, add an OpenAI API key and pick the model.
-- **Test** checks a key before you rely on it. Keys are stored in `settings.json` in the data folder, readable only by your user account, and are never shown in full again.
-- **Updates:** check for a newer version.
-- **Files:** where your data lives, with Copy and, in the desktop app, Open folder.
+| Section | What it holds |
+|---|---|
+| **NCBI** | Your email (required by NCBI) and an optional API key for faster downloads. Used by the Data crawler. |
+| **LLM alias review** | On/off, OpenAI API key and model. Adds **Suggest with LLM** to the Names step. |
+| **Updates** | Check for a newer version; the desktop app installs it and restarts. |
+| **Files** | Data folder, alias registry and settings file, with Copy and, in the desktop app, Open. |
+
+**Test** next to an API key checks it, typed or saved: it reports whether the key works, was rejected, or (OpenAI) whether the chosen model exists. Text fields save when you leave them. Keys are stored in `settings.json` in the data folder, readable only by your user account, and only their last four characters are shown again.
 
 ![Settings: NCBI, LLM review, updates and files](docs/screenshots/settings.png)
 
@@ -147,7 +154,7 @@ Alias configs, outputs and logs stay in `app/config`, `output` and `logs` on you
 
 ### Optional LLM alias review
 
-Low-confidence alias suggestions can be reviewed by an LLM before you see them. In the app, turn it on under **Settings**. For Docker or the Streamlit app, set `VIRALIFT_LLM_ENABLED=1` and `OPENAI_API_KEY` in `.env` (copy `.env.example`). Only the uncertain alias rows are sent; sequences and GenBank records never are. Everything else works without it.
+An LLM can suggest canonical names for the uncertain names in the Names step. In the app, turn it on under **Settings**. For Docker or the Streamlit app, set `VIRALIFT_LLM_ENABLED=1` and `OPENAI_API_KEY` in `.env` (copy `.env.example`); a key saved in Settings takes precedence over `.env`. Only the uncertain name rows are sent, never sequences or GenBank records. Everything else works without it.
 
 ## Output
 
