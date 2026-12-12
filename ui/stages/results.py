@@ -1154,7 +1154,7 @@ def _left_out_reason(
     if approved:
         return None
     if feature.status not in accepted:
-        if feature.status in ("ok_rescued", "ok_extrapolated"):
+        if feature.status in ("ok_rescued", "ok_extrapolated", "ok_gap_filled"):
             return "option_off", _t("left_out_option_off", status=_status_label(feature.status))
         if feature.status in MANUALLY_APPROVABLE_STATUSES:
             return "review", _t("left_out_review", status=_status_label(feature.status))
@@ -1423,11 +1423,13 @@ def _render_export_view(
         include_rescued = qf_col3.checkbox(_t("include_rescued"), value=True)
         include_extrapolated = qf_col4.checkbox(_t("include_extrapolated"), value=True)
 
-        accepted_statuses = {"ok", "direct"}
+        # ok_no_start_codon is a pass: given only when the reference gene itself
+        # has no ATG (a -1 frameshift product such as PRRSV ORF1b).
+        accepted_statuses = {"ok", "direct", "ok_no_start_codon"}
         if include_rescued:
             accepted_statuses.add("ok_rescued")
         if include_extrapolated:
-            accepted_statuses.add("ok_extrapolated")
+            accepted_statuses.update({"ok_extrapolated", "ok_gap_filled"})
 
         _render_approval_editor(rows)
         approved_review_keys = _approved_export_keys()

@@ -848,11 +848,13 @@ def update_export(run: Run, body: Dict[str, Any]) -> None:
 
 
 def _accepted(settings: Dict[str, Any]) -> set:
-    accepted = {"ok", "direct"}
+    # ok_no_start_codon is a pass: the engine only gives it when the reference
+    # gene itself has no ATG (a -1 frameshift product such as PRRSV ORF1b).
+    accepted = {"ok", "direct", "ok_no_start_codon"}
     if settings.get("include_rescued"):
         accepted.add("ok_rescued")
     if settings.get("include_extrapolated"):
-        accepted.add("ok_extrapolated")
+        accepted.update({"ok_extrapolated", "ok_gap_filled"})
     return accepted
 
 
@@ -867,7 +869,7 @@ def _left_out_reason(lf: LiftedFeature, approved: bool, excluded: bool, settings
     if approved and settings.get("include_review"):
         return None
     if lf.status not in _accepted(settings):
-        if lf.status in ("ok_rescued", "ok_extrapolated"):
+        if lf.status in ("ok_rescued", "ok_extrapolated", "ok_gap_filled"):
             return "option_off", f"{label} (option off)"
         if lf.status in MANUALLY_APPROVABLE:
             return "review", f"{label} · not approved"

@@ -130,7 +130,7 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
             <div className="col" style={{ gap: 12 }}>
               <span className="lbl">Quality filter</span>
               <Toggle on={s.include_rescued} onChange={(v) => put({ include_rescued: v })} title="Include rescued" help="Boundaries moved to the nearest valid start or stop." />
-              <Toggle on={s.include_extrapolated} onChange={(v) => put({ include_extrapolated: v })} title="Include extrapolated" />
+              <Toggle on={s.include_extrapolated} onChange={(v) => put({ include_extrapolated: v })} title="Include extrapolated" help="Also gap-filled genes." />
               <Toggle
                 on={s.include_review}
                 onChange={(v) => put({ include_review: v })}
