@@ -129,10 +129,10 @@ function NcbiSection({ view, onSaved }: { view: SettingsView; onSaved: (v: Setti
           <label htmlFor="ncbi-email">Email · required by NCBI</label>
           <input id="ncbi-email" className="inp" type="email" value={email} placeholder="you@example.org" onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && dirty && save()} />
         </div>
-        <SecretField id="ncbi-key" label="API key · optional, allows faster downloads" secret={view.ncbi_api_key} value={key} onChange={setKey} onRemove={remove} />
+        <SecretField id="ncbi-key" label="API key · optional" secret={view.ncbi_api_key} value={key} onChange={setKey} onRemove={remove} />
       </div>
       <p className="s">
-        NCBI asks every client for a contact email. An API key raises the limit from 3 to 10 requests a second; create one under{" "}
+        An API key allows faster downloads. Create one in{" "}
         <a href="https://account.ncbi.nlm.nih.gov/settings/" target="_blank" rel="noreferrer">
           NCBI account settings
         </a>
@@ -166,7 +166,7 @@ function LlmSection({ view, onSaved }: { view: SettingsView; onSaved: (v: Settin
         on={view.llm_enabled}
         onChange={(v) => put({ llm_enabled: v }, v ? "LLM review turned on" : "LLM review turned off")}
         title="Review uncertain names with an LLM"
-        help="Adds a Suggest with LLM button on the Names step. Only the uncertain name rows are sent, never sequences or GenBank records."
+        help="Adds Suggest with LLM to the Names step. Sequences are never sent."
       />
       <div className="settings-fields">
         <SecretField id="openai-key" label="OpenAI API key" secret={view.openai_api_key} value={key} onChange={setKey} onRemove={() => put({ openai_api_key: "" }, "API key removed")} placeholder="sk-…" />
@@ -185,22 +185,26 @@ function UpdateSection() {
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const { busy, run } = useAction();
   const desktop = !!info?.desktop;
-  const doCheck = () => run("check", async () => setCheck(await api.get<UpdateCheck>("/update")));
+  const doCheck = () =>
+    run("check", async () => {
+      setCheck(null);
+      setCheck(await api.get<UpdateCheck>("/update"));
+    });
   // The desktop app intercepts this address and runs its own updater: it
   // downloads, verifies the signature, installs and restarts.
   const install = () => {
     window.location.href = "/__desktop/check-update";
   };
   return (
-    <Section title="Updates" note={desktop ? "ViraLift also checks each time it starts" : undefined}>
+    <Section title="Updates" note={desktop ? "Also checked at launch" : undefined}>
       <p className="p" style={{ margin: 0 }}>
         <b>ViraLift {info?.version ?? ""}</b> <span className="s">· {desktop ? "desktop app" : "web app"}</span>
       </p>
-      <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "center" }}>
         <button className="btn" onClick={doCheck} disabled={busy === "check"}>
           {busy === "check" ? <Spinner /> : null} Check for updates
         </button>
-        {check && !check.error && !check.available && <span className="s">You have the newest version.</span>}
+        {check && !check.error && !check.available && <span className="p ok-text">✓ ViraLift is up to date</span>}
         {check?.error && <span className="s">{check.error}</span>}
       </div>
       {check?.available && (
@@ -214,7 +218,7 @@ function UpdateSection() {
               <button className="btn a" onClick={install}>
                 Install update…
               </button>
-              <span className="s">ViraLift restarts when it is done. Your settings and alias configs are kept.</span>
+              <span className="s">ViraLift restarts after installing.</span>
             </div>
           ) : (
             <p className="s" style={{ margin: 0 }}>
@@ -247,7 +251,7 @@ function FilesSection({ view }: { view: SettingsView }) {
         <dt>Settings file</dt>
         <dd className="mono">{view.path}</dd>
       </dl>
-      <p className="s">Updating or reinstalling ViraLift never touches these. The settings file holds your API keys and is readable only by your user account.</p>
+      <p className="s">Kept across updates. API keys are readable only by your user account.</p>
     </Section>
   );
 }

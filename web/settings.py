@@ -153,7 +153,9 @@ def check_update(current: str) -> Dict[str, Any]:
         with urllib.request.urlopen(request, timeout=10) as response:
             info = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
-        result["error"] = "No release has been published yet." if error.code == 404 else f"GitHub answered {error.code}."
+        # 404: nothing published yet, so this version is the newest there is.
+        if error.code != 404:
+            result["error"] = f"GitHub answered {error.code}."
         return result
     except (urllib.error.URLError, OSError, ValueError) as error:
         result["error"] = f"Could not reach GitHub ({getattr(error, 'reason', error)})."

@@ -67,4 +67,5 @@ def test_update_check(monkeypatch):
     out = settings.check_update("0.4.0")
     assert out["available"] is False and out["latest"] == "0.4.0"
     _answer(monkeypatch, error=urllib.error.HTTPError("u", 404, "nf", {}, None))
-    assert settings.check_update("0.4.0")["error"] == "No release has been published yet."
+    out = settings.check_update("0.4.0")
+    assert out["available"] is False and "error" not in out

@@ -175,7 +175,7 @@ fn check_for_update(app: AppHandle, manual: bool) {
             Ok(None) => {
                 if manual {
                     let version = app.package_info().version.to_string();
-                    info_dialog(&app, "Check for updates", format!("ViraLift {version} is the newest version."), MessageDialogKind::Info);
+                    info_dialog(&app, "Check for updates", format!("ViraLift {version} is up to date."), MessageDialogKind::Info);
                 }
                 return;
             }
