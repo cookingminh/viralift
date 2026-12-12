@@ -76,7 +76,7 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
             ) : (
               <>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-                  <h2 className="h2" style={{ fontSize: 30 }}>
+                  <h2 className="h2" style={{ fontSize: 22 }}>
                     {detail.virus}
                   </h2>
                   <span className="mono" style={{ color: "var(--grey)" }} title={detail.path}>
@@ -92,7 +92,7 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
                     ["keywords", detail.counts.keywords],
                   ].map(([k, v]) => (
                     <div key={k as string}>
-                      <div className="big" style={{ fontSize: 34 }}>
+                      <div className="big" style={{ fontSize: 24 }}>
                         {fmt(v as number)}
                       </div>
                       <div className="s">{k}</div>

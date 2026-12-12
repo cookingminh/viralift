@@ -51,7 +51,7 @@ export function Running({ run, onState, go }: { run: RunState; onState: (s: RunS
       )}
       <section className="col" style={{ gap: 14 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
-          <span className="hero" style={{ fontSize: 120, lineHeight: 0.9 }}>
+          <span className="hero" style={{ fontSize: 84, lineHeight: 0.9 }}>
             {fmt(done)}
           </span>
           <span className="h2" style={{ color: "var(--grey)" }}>

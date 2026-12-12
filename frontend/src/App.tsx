@@ -25,6 +25,39 @@ export function useHash(): [string[], (path: string) => void] {
   return [parts, go];
 }
 
+// ── light / dark ─────────────────────────────────────────────────────────
+// "system" follows the OS (styles.css, prefers-color-scheme); light and dark
+// pin it with data-theme on <html>. main.tsx applies the saved choice before
+// the first paint so the app never flashes the wrong colours.
+export type Theme = "system" | "light" | "dark";
+const THEME_KEY = "viralift.theme";
+export function savedTheme(): Theme {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return t === "light" || t === "dark" ? t : "system";
+  } catch {
+    return "system";
+  }
+}
+export function applyTheme(t: Theme) {
+  if (t === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+}
+function useTheme(): [Theme, () => void] {
+  const [theme, setTheme] = useState<Theme>(savedTheme);
+  useEffect(() => {
+    applyTheme(theme);
+    try {
+      if (theme === "system") localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* private mode: the choice lasts until the app closes */
+    }
+  }, [theme]);
+  const next = () => setTheme((t) => (t === "system" ? "light" : t === "light" ? "dark" : "system"));
+  return [theme, next];
+}
+
 // The top bar's context line and step, set by whichever page is open.
 type Chrome = { context: string; step: number; guide: string };
 const ChromeCtx = createContext<(c: Partial<Chrome>) => void>(() => {});
@@ -76,6 +109,20 @@ export default function App() {
   );
 }
 
+function ThemeButton() {
+  const [theme, next] = useTheme();
+  const label = theme === "system" ? "Auto" : theme === "light" ? "Light" : "Dark";
+  return (
+    <button className="theme-btn" onClick={next} title={`Colours: ${label}. Click for ${theme === "system" ? "light" : theme === "light" ? "dark" : "the system setting"}.`} aria-label={`Colour theme: ${label}`}>
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        {theme === "system" ? <path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /> : theme === "dark" ? <circle cx="7" cy="7" r="5.5" fill="currentColor" /> : null}
+      </svg>
+      {label}
+    </button>
+  );
+}
+
 function TopBar({ mode, step, context, onGuide, go }: { mode: string; step: number; context: string; onGuide: () => void; go: (p: string) => void }) {
   const st = (n: number) => (n === step ? "now" : n < step ? "past" : "");
   const tab = (key: string, path: string, label: ReactNode) => (
@@ -109,6 +156,7 @@ function TopBar({ mode, step, context, onGuide, go }: { mode: string; step: numb
             <span className={st(3)}>3 Results</span>
           </span>
         )}
+        <ThemeButton />
         <button className="qbtn" aria-label="Guide" title="Guide (?)" onClick={onGuide}>
           ?
         </button>
