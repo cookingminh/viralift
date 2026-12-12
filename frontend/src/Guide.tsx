@@ -8,6 +8,8 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
       "Add the genomes to standardise (query) and one well-annotated reference. A saved reference for the detected virus is picked for you.",
       "Several references help when the query spans lineages one reference does not represent: each record is processed against the reference it is closest to.",
       "Thresholds apply to tblastn and to the annotation check. The defaults are permissive for divergent viral genomes.",
+      "How a run works: every record is placed against the reference’s genes, copied from its own annotation or found with tblastn. Names the alias config does not know are shown to you once; everything else is renamed silently. Then you review the few calls that look off and export a gene as FASTA.",
+      "Files: the reference is one GenBank record with CDS or mat_peptide features; the query is one or more GenBank records, annotation optional (.gb, .gbk). Saved references and alias configs live in your ViraLift data folder.",
     ],
   },
   virus: {
@@ -34,15 +36,17 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
   results: {
     title: "Results",
     body: [
-      "The matrix shows every record × gene. Click a cell to open the gene. Flags list the calls that need review; use J and K to move between them.",
-      "Keep approves a flagged gene for FASTA export. Exclude leaves it out. Re-lift replaces the placement with tblastn's when tblastn places the gene cleanly.",
+      "One page, three panels. ① Records × genes: one row per record, one rectangle per gene call (hatched: placed by tblastn; orange corner: much shorter than the reference gene). ② Record: the record drawn under the reference, ribbons joining each gene to where it landed. ③ Gene: identity, coverage, coordinates, the annotation check and the sequence.",
+      "Click a cell or a record to open it under the matrix; the page does not move. Click a gene name in the matrix header to sort by it and export it.",
+      "Keys: ↑ ↓ previous / next record in the matrix's order, ← → previous / next gene of the record, J K next / previous gene that needs review. Review next does the same as J.",
+      "Approve for export keeps a flagged gene in the FASTA; Exclude leaves it out; Re-lift places it with tblastn instead. Unreviewed flags are left out of the export.",
     ],
   },
   record: {
-    title: "Gene detail",
+    title: "Record and gene",
     body: [
       "Ribbons join each reference gene to where it landed on the record. Ctrl + scroll zooms, drag pans, double-click zooms in.",
-      "The annotation check compares where the record's annotation and tblastn place the gene. Switch between them when they disagree.",
+      "The annotation check compares where the record's annotation and tblastn place the gene. Switch between them when they disagree. Checks lists start and stop codons, the reading frame, and any stop codon inside the gene.",
     ],
   },
   export: {
@@ -53,7 +57,14 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
     ],
   },
   crawler: { title: "Data crawler", body: ["Build a GenBank dataset from NCBI, split it by virus using the registry keywords, then send one virus's file into the pipeline."] },
-  alias: { title: "Alias manager", body: ["The shared vocabulary every run uses to standardise gene names. Every edit saves immediately and writes a timestamped backup."] },
+  alias: {
+    title: "Alias manager",
+    body: [
+      "The shared vocabulary every run uses to turn the names labs give a gene into one canonical name. Every edit saves at once and writes a timestamped backup of the config.",
+      "Canonical names: click a gene on the reference strip or in the list to see its aliases. One search covers gene names and aliases. Paste several aliases at once; tick rows to remove them together or move them to another gene; Undo puts the last removal back. Names that differ only in letter case share a row.",
+      "References: the saved reference genomes of this virus; the default is pre-selected in Setup. Keywords: words in a reference's description that identify the virus. Excluded: names that never become a gene (precursors, labels shared by several genes). Settings: the config file and deleting the virus.",
+    ],
+  },
 };
 
 const STATUSES: [string, string, string][] = [

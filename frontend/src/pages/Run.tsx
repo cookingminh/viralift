@@ -5,7 +5,6 @@ import { useChrome } from "../App";
 import { Spinner, useToast } from "../ui";
 import { Bootstrap, Names, VirusReview } from "./Names";
 import { Export } from "./Export";
-import { RecordPage } from "./Record";
 import { Results } from "./Results";
 import { Running } from "./Running";
 import { Setup } from "./Setup";
@@ -93,9 +92,17 @@ export function RunFlow({ parts, go }: { parts: string[]; go: (p: string) => voi
     case "running":
       return <Running run={run} onState={onState} go={go} />;
     case "results":
-      if (sub === "record" && parts[2]) return <RecordPage run={run} recordId={parts[2]} gene={parts[3]} go={go} />;
       if (sub === "export") return <Export run={run} go={go} />;
-      return <Results run={run} go={go} onNew={newRun} onState={onState} />;
+      // #/run/results/<record>/<gene> (and the old #/run/record/…) open that record under the matrix.
+      return (
+        <Results
+          run={run}
+          go={go}
+          onNew={newRun}
+          onState={onState}
+          initial={(sub === "results" || sub === "record") && parts[2] ? { record: parts[2], gene: parts[3] } : undefined}
+        />
+      );
     default:
       return null;
   }

@@ -1,168 +1,188 @@
-# 🧬 ViraLift
+# ViraLift
 
-> Standardise viral gene names and assign annotation from a reference — and handle the NCBI data-collection step too.
+**Consistent gene names and coordinates for every viral genome in a GenBank set: annotated or not, named the same way or not.**
 
-ViraLift is a tool in a primer-design pipeline. It solves two classic problems with GenBank data: records that are **already annotated but have inconsistent gene names** (each lab names them differently), and records that are **not annotated at all**. The output is a set of genes with standardised names + coordinates, ready for downstream steps (e.g. extracting the ORF5 CDS for the whole input).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/results-dark.png">
+  <img alt="ViraLift results: a records × genes matrix under a map of the reference genome" src="docs/screenshots/results.png">
+</picture>
 
-## Three modes
+ViraLift is one step of a primer-design pipeline. You give it a set of GenBank records for one virus and a reference genome, and get back every gene of every record under one standard name, with coordinates. Then you export the gene you need (for example ORF5 of every PRRSV genome) as FASTA.
 
-ViraLift is a Streamlit app with three modes, each with its own guide:
+GenBank data gets in the way in two ways:
 
-| Mode (UI) | Role | Guide |
+| Problem | Example | What ViraLift does |
 |---|---|---|
-| **Data crawler** | Collect data: fetch records from NCBI, split by species, dedup | [DATA_CRAWLER_GUIDE.md](DATA_CRAWLER_GUIDE.md) |
-| **Run pipeline** | Core processing: standardise names + assign annotation, export TSV/FASTA | [PIPELINE_RUNNER_GUIDE.md](PIPELINE_RUNNER_GUIDE.md) |
-| **Alias manager** | Manage the gene-name dictionary (canonical/alias) per virus | [ALIAS_MANAGER_GUIDE.md](ALIAS_MANAGER_GUIDE.md) |
+| **Annotated, but named differently.** Each lab labels the same gene its own way, in `/gene`, `/product` or `/note`. | PRRSV ORF5: `GP5`, `gp5`, `glycoprotein 5`, `major envelope glycoprotein`<br>FMDV 3C: `3Cpro`, `3C`, `protease 3C`, `3C protease` | Maps each name to one canonical name through a per-virus **alias config**. This is a lookup and needs no alignment. |
+| **Not annotated at all**, or only partly annotated (only the P1/P2/P3 precursors, short peptides such as 2A left out). | A bare genomic sequence | **Lifts** each reference protein onto the record with `tblastn`, then checks start, stop, frame and internal stop codons. |
 
-Deep technical docs about the code: [CODEBASE_GUIDE.md](CODEBASE_GUIDE.md). The Data crawler engine: [gbcrawler/README.md](gbcrawler/README.md). Internal validation & paper notes (Vietnamese): [docs/](docs/README.md).
+Both cases are handled in the same run. ViraLift can also check annotated genes against the reference protein of the same name, so that a 69 nt "VP1" fragment is caught instead of being trusted.
 
-## The problem
+## Download
 
-GenBank records for the same gene are often labelled very differently, across many qualifier fields (`/gene`, `/product`, `/note`...):
+ViraLift is a desktop app for **Windows** and **macOS**. NCBI BLAST+ is bundled, so there is nothing else to install.
 
-| Virus | Same gene, many naming styles |
+1. Open the [latest release](https://github.com/cookingminh/viralift/releases/latest) and download:
+   - **Windows:** `ViraLift_x.y.z_x64-setup.exe`
+   - **macOS:** the `.dmg` for your Mac. `aarch64` is for Apple silicon (M1 and later), `x64` is for Intel.
+2. The installers are not code-signed, so the system asks once:
+   - **Windows:** if SmartScreen says *Windows protected your PC*, click **More info → Run anyway**.
+   - **macOS:** drag ViraLift to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security → Open Anyway**.
+3. **Updates:** when a new version is out, ViraLift asks on launch. **Update now** downloads it, checks its signature and restarts.
+
+Your alias configs, saved references and settings live outside the app, so updating or reinstalling never touches them:
+
+| OS | Folder |
 |---|---|
-| PRRSV | `GP5` · `gp5` · `glycoprotein 5` · `major envelope glycoprotein` · `ORF5` |
-| FMDV | `3Cpro` · `3C` · `protease 3C` · `3C protease` |
+| macOS | `~/Library/Application Support/ViraLift` |
+| Windows | `%APPDATA%\ViraLift` |
 
-Depending on the record, this creates two situations:
+Exported FASTA and TSV files go to your Downloads folder.
 
-```text
-Case 1 — Query already annotated, but names non-standard
-  -> Standardise names via alias lookup (fast, no alignment)
+## How a run works
 
-Case 2 — Query not annotated
-  -> Lift coordinates from the reference via tblastn, then name
-```
+The app has three parts: **Run pipeline**, **Data crawler** and **Alias manager**. Press **?** on any page for a guide to that page.
 
-Run pipeline handles **both** automatically in a single run.
+### 1 · Setup
 
-## Pipeline overview
+Drop your query GenBank file. ViraLift recognises the virus and suggests its saved reference. The reference map shows what every record will be searched for. Turn on **Several** to process records against 2–4 references when the query spans lineages that one reference does not represent ([how this works](docs/MULTI_REFERENCE.md)).
 
-The three modes form one seamless flow:
+![Setup: query file, reference and the genes it will look for](docs/screenshots/setup.png)
 
-```text
-        ┌──────────────┐
-        │ Data crawler │   fetch from NCBI, split by species
-        └──────┬───────┘
-               │  <species>.gb files (full feature-bearing GenBank)
-               v
-        ┌──────────────┐      ┌───────────────┐
-        │ Run pipeline │◄─────│ Alias manager │  gene-name dictionary
-        └──────┬───────┘      └───────────────┘  (canonical/alias)
-               │  TSV + FASTA (standardised names + coordinates)
-               v
-        downstream primer-pipeline steps (e.g. extract ORF5)
-```
+### 2 · Names
 
-- **Data crawler** prepares clean input (correct format, split by species).
-- **Run pipeline** is the core processing, using a reference + alias config.
-- **Alias manager** maintains the gene-name dictionary that Run pipeline looks up; all three share one virus registry (`app/config/virus_alias_registry.json`).
+Names that the alias config does not know yet are listed with where they sit on the reference. For example, `product of -2 frameshift` lies inside ORF1a, so it is a sub-part and not a gene of its own. Map each name to a canonical name, or keep the raw name. Ticked mappings are saved, so the next run already recognises them.
 
-## Install & run
+![Names: unknown names placed on the reference](docs/screenshots/names.png)
 
-### Option 1 — Docker (recommended)
+### 3 · Results
+
+One row per record, one column per reference gene, so a whole set can be reviewed at a glance:
+
+- **solid** cells were found in the record's annotation;
+- **hatched** cells were placed by tblastn;
+- **orange** cells need review.
+
+The pass rate of each gene is shown under its name, and **Review next** jumps to the next problem. Keyboard: ↑ ↓ change record, ← → change gene, J / K jump between problems.
+
+Clicking a cell opens the record and the gene underneath, without leaving the page. The genome map draws ribbons from each reference gene to where it landed. The gene panel shows coverage and identity against the run's thresholds, and the start, stop, frame and internal-stop checks. Below that are the sequence, the raw tblastn hit, and **Approve for export** or **Re-lift**.
+
+![A record on the genome map, and one gene that needs review](docs/screenshots/record.png)
+
+### Export
+
+Pick the genes on the reference and the output format (one file per gene, or all in one). Set the coverage and identity filters and how sequence names are built (for example `Accession|Gene|Start|End|Strand`). Every gene that a filter leaves out is listed, and clicking it shows that gene on the genome map with the reason. The full results table can also be exported as TSV.
+
+![Export: genes, filters, sequence names and downloads](docs/screenshots/export.png)
+
+### Alias manager
+
+Each virus has its own alias config: a set of canonical gene names, each with its aliases. Here you can:
+
+- pick a gene on the reference strip;
+- edit its aliases as a list: paste several, search, remove, undo, or move them to another gene;
+- keep keyword rules and excluded names, such as precursors or labels shared by several genes, that must never become a gene;
+- manage the saved references.
+
+Every edit is saved at once and writes a backup.
+
+![Alias manager: canonical genes and their aliases](docs/screenshots/aliases.png)
+
+### Data crawler
+
+Fetch genomes for a virus from NCBI by organism or an NCBI search query, with filters for length, date and complete genomes. Downloads are split by species and de-duplicated. The output is a `.gb` file per species that goes straight into a run ([guide](DATA_CRAWLER_GUIDE.md)).
+
+![Data crawler: what to fetch, and the fetch panel](docs/screenshots/crawler.png)
+
+## Other ways to run
+
+### From source (web app)
+
+Use this if you change the code. It is the same app as the desktop version, in your browser.
 
 ```bash
-git clone https://github.com/cookingminh/viralift
-cd viralift
-docker compose pull      # download the published image, no build needed
-docker compose up -d
+git clone https://github.com/cookingminh/viralift && cd viralift
+pip install -r web/requirements.txt
+(cd frontend && npm ci && npm run build)     # Node 20+; writes frontend/dist
+python -m web --open                         # http://127.0.0.1:8765
 ```
 
-Open **http://localhost:8501**. The sidebar shows which version you are running. No `.env` is needed to run; add one only to enable the optional LLM alias review (see below).
-
-- **Update to the newest release:** `git pull && docker compose pull && docker compose up -d`
-- **Run a specific version**, e.g. to reproduce a published result: `VIRALIFT_IMAGE_TAG=0.2.0 docker compose up -d` (or put `VIRALIFT_IMAGE_TAG=0.2.0` in `.env`)
-- **Build from this checkout instead** (when changing the code): `docker compose up -d --build`
-
-Alias configs, outputs and logs stay in `app/config`, `output` and `logs` on your machine, so they survive image updates.
-
-### Option 2 — Run locally
-
-```bash
-cd viralift
-python -m venv .venv && source .venv/bin/activate
-pip install -r ui/requirements.txt
-# BLAST+ (tblastn, makeblastdb) must be installed via the OS package manager, not pip
-streamlit run ui/streamlit_app.py
-```
-
-> **BLAST+** is only needed for tblastn: assigning annotation to records that lack it, and lifting the genes an annotated record does not name. Name standardisation alone does not need BLAST+.
+`tblastn` from NCBI BLAST+ must be on `PATH` (`brew install blast`, or `apt install ncbi-blast+`). Without it the app still opens, shows a notice, and processes only records that have usable annotation. The options and the UI dev server are described in [docs/WEB_APP.md](docs/WEB_APP.md). How the desktop app is built and released is described in [desktop/README.md](desktop/README.md).
 
 ### Command line
-
-The same pipeline runs without the UI:
 
 ```bash
 python -m app.src.main --reference ref.gb --query genomes.gb --output output/run
 ```
 
-An annotated record keeps its own coordinates and, by default, returns only the genes it names. Add `--lift-missing` to also lift, with tblastn, the reference genes it does not name: a genome annotated only as P1/P2/P3 precursors, or with short peptides such as 2A and 3B left out. The annotated rows are not changed, and genes that lie outside a partial record are not searched. The flag is off on the command line so the output matches earlier validated runs; the app turns it on (Setup → *Lift genes the annotation is missing*).
+An annotated record keeps its own coordinates and, by default, returns only the genes it names. Two flags change that. Both are off on the command line, so output matches earlier validated runs, and both are on in the app.
 
-Add `--check-annotations` to check every annotated gene against the reference protein of the same name: the annotated sequence is translated and aligned to it, so its coverage and identity are measured rather than assumed (a 69 nt "VP1" fragment gets 11%, not 100%), and the same Min coverage / Min identity thresholds apply. A gene that fails (partial, too divergent, or clearly longer than the gene, e.g. a 1,032 nt "VP1" that also holds VP3's tail and 2A) is searched with tblastn, whose row replaces it when it places the gene differently. The TSV then gains `annotation_check`, `best_match`, `annotation_start` and `annotation_end` columns. Off on the command line, on in the app (Setup → *Check annotations against the reference*). `python -m app.src.main --help` lists every option.
+- `--lift-missing` also lifts, with tblastn, the reference genes that a record does not name. The annotated rows are not changed, and genes that lie outside a partial record are not searched.
+- `--check-annotations` translates every annotated gene and aligns it to the reference protein of the same name, so its coverage and identity are measured rather than assumed. The same Min coverage and Min identity thresholds then apply. A gene that fails (partial, too divergent, or clearly longer than the gene) is searched with tblastn, whose row replaces it when it places the gene differently. The TSV gains the columns `annotation_check`, `best_match`, `annotation_start` and `annotation_end`.
+
+`python -m app.src.main --help` lists every option.
+
+### Docker (Streamlit app)
+
+The published Docker image runs the earlier Streamlit interface. Its results are the same as the new app's.
+
+```bash
+docker compose pull && docker compose up -d     # http://localhost:8501
+```
+
+- Pin a version: `VIRALIFT_IMAGE_TAG=0.2.0 docker compose up -d`
+- Build from your checkout: `docker compose up -d --build`
+
+Alias configs, outputs and logs stay in `app/config`, `output` and `logs` on your machine.
 
 ### Optional LLM alias review
 
-ViraLift can automatically review low-confidence bootstrap alias suggestions with an LLM. The core pipeline still works without this.
-
-```bash
-cp .env.example .env
-# edit .env:
-#   VIRALIFT_LLM_ENABLED=1
-#   OPENAI_API_KEY=...
-docker compose up -d
-```
-
-Only uncertain alias rows are sent for review; sequence data and full GenBank records are not included.
-
-## Releases and versions
-
-GitHub Actions (`.github/workflows/ci.yml`) tests every pull request and push, then publishes the image to GHCR:
-
-| Event | Image tags (`ghcr.io/cookingminh/viralift:<tag>`) |
-|---|---|
-| push to `main` | `main`, `sha-<commit>` |
-| tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` |
-
-Each image pins everything that can change a result: the Python base image by digest, BLAST+ by its Debian version (`BLAST_DEB_VERSION` in the `Dockerfile`) and the Python packages by `ui/requirements.lock`. A given version therefore always runs the same software, on amd64 PCs and arm64 (Apple Silicon) Macs alike.
-
-**Citing a version.** Report the image tag and its digest, which never changes even if a tag is re-pushed:
-
-```bash
-docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/cookingminh/viralift:0.2.0
-```
-
-Alias configs live outside the image (`app/config`) and change as people use the app, so report the alias config's fingerprint as well; the validation run manifest records it.
-
-**Making a release.**
-1. Set `version` in `pyproject.toml` to `X.Y.Z` and merge to `main`.
-2. `git tag vX.Y.Z && git push origin vX.Y.Z`. CI runs the tests, builds and publishes; it refuses a tag that does not match `pyproject.toml`.
-
-Tests that need the sample genomes in `app/data` (git-ignored) are skipped in CI, so run `pytest` locally before tagging.
-
-**Updating dependencies.** Edit `ui/requirements.txt`, run `tools/update_requirements_lock.sh`, run the tests and commit the lock on its own. Bump the base image digest (`PYTHON_IMAGE`) or `BLAST_DEB_VERSION` the same way. Do this now and then to pick up security fixes, and re-run the validation before releasing: a new BLAST+ can change lifting results.
+Low-confidence alias suggestions can be reviewed by an LLM before you see them. Set `VIRALIFT_LLM_ENABLED=1` and `OPENAI_API_KEY` in `.env` (copy `.env.example`). Only the uncertain alias rows are sent; sequences and GenBank records never are. Everything else works without it.
 
 ## Output
 
-| File | Meaning |
+| File | Contents |
 |---|---|
-| `extracted_cds.tsv` | Result table: standardised gene names + coordinates + mapping status |
-| `extracted_cds.fasta` | Extracted gene sequences, filtered by coverage/status |
-| `manifest.csv` (Data crawler) | Table of fetched records: accession, organism, status |
+| `extracted_cds.tsv` | One row per gene per record: standard name, raw source name, record and reference coordinates, strand, method, status, coverage, identity, start/stop/frame checks |
+| `<gene>.fasta` / `all_genes.fasta` | The gene sequences that pass the export filters |
+| `manifest.csv` (Data crawler) | The fetched records: accession, organism, status |
 
-## Directory structure
+## Versions and reproducibility
+
+- **Desktop app:** pushing a `vX.Y.Z` tag builds the installers for macOS (Apple silicon and Intel) and Windows, smoke-tests the bundled engine and publishes the release (`.github/workflows/desktop.yml`). The bundled BLAST+ is 2.16.0, the same as in Docker.
+- **Docker image:** `.github/workflows/ci.yml` tests every push and publishes `ghcr.io/cookingminh/viralift`.
+  - A push to `main` is tagged `main` and `sha-<commit>`.
+  - A `vX.Y.Z` tag is published as `X.Y.Z`, `X.Y` and `latest`.
+  - Each image pins the Python base image by digest, BLAST+ by its Debian version, and the Python packages by `ui/requirements.lock`.
+- **Citing a result:** report the version, or the image digest (`docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/cookingminh/viralift:0.2.0`). Also report the alias config's fingerprint, since alias configs change as people use the app. The validation run manifest records it.
+- **Making a release:**
+  1. Set the same version in `pyproject.toml` and `frontend/package.json`, and merge.
+  2. Run `pytest` locally: tests that need the sample genomes in `app/data` are skipped in CI.
+  3. `git tag vX.Y.Z && git push origin vX.Y.Z`. CI refuses a tag that does not match `pyproject.toml`.
+
+## Repository
 
 ```text
 viralift/
-├── app/                # pipeline engine (parse, lift, alias, io)
-│   └── config/         # registry + per-virus alias config
-├── gbcrawler/          # Data crawler engine (NCBI fetch + split)
-├── ui/                 # Streamlit app (3 modes)
-├── docs/               # internal validation & paper notes (Vietnamese)
-├── README.md           # this file
-├── DATA_CRAWLER_GUIDE.md
-├── PIPELINE_RUNNER_GUIDE.md
-├── ALIAS_MANAGER_GUIDE.md
-└── CODEBASE_GUIDE.md
+├── app/           pipeline engine: parse, alias lookup, tblastn lifting, checks, export
+│   └── config/    virus registry and per-virus alias configs
+├── web/           FastAPI backend over the engine
+├── frontend/      React + TypeScript UI
+├── desktop/       Tauri desktop app: window, bundled engine and BLAST+, updater
+├── gbcrawler/     NCBI fetch and split (Data crawler)
+├── ui/            Streamlit app (Docker image)
+├── validation/    benchmark harnesses and notebooks
+└── docs/          design notes, validation reports, screenshots
 ```
+
+Further reading:
+
+- [Pipeline runner](PIPELINE_RUNNER_GUIDE.md): what happens between input and output.
+- [Alias manager](ALIAS_MANAGER_GUIDE.md): canonical names, aliases, keywords and exclusions.
+- [Data crawler](DATA_CRAWLER_GUIDE.md).
+- [Codebase guide](CODEBASE_GUIDE.md).
+- [Validation and paper notes](docs/README.md), in Vietnamese.
+
+## License
+
+MIT © 2026 Nhat Minh Pham, Thi Chau Giang Tran

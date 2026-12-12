@@ -212,6 +212,10 @@ pub fn run() {
                 .inner_size(1320.0, 900.0)
                 .min_inner_size(960.0, 640.0)
                 .center()
+                // Let the page handle dropped files itself (the Drop zones read
+                // them as HTML5 File objects); Tauri's own file-drop handling
+                // would swallow the drop before the page sees it.
+                .disable_drag_drop_handler()
                 .on_download(|webview, event| {
                     if let DownloadEvent::Requested { destination, .. } = event {
                         if let Ok(dir) = webview.app_handle().path().download_dir() {

@@ -207,7 +207,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
       <div className="row" style={{ gap: 48 }}>
         <section className="sec" style={{ flex: "1 1 420px" }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-            <span className="big" style={{ fontSize: 28 }}>
+            <span className="big" style={{ fontSize: 21 }}>
               1
             </span>
             <h2 className="h2">Virus registry entry</h2>
@@ -224,7 +224,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
         </section>
         <section className="sec" style={{ flex: "1 1 420px" }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-            <span className="big" style={{ fontSize: 28 }}>
+            <span className="big" style={{ fontSize: 21 }}>
               2
             </span>
             <h2 className="h2">Reference canonical names</h2>
@@ -260,7 +260,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
       <section className="sec">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-            <span className="big" style={{ fontSize: 28 }}>
+            <span className="big" style={{ fontSize: 21 }}>
               3
             </span>
             <h2 className="h2">Alias suggestions</h2>
@@ -281,14 +281,14 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
         {(rows.length > 0 || diag.records_tblastn_run !== undefined) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 16 }}>
             <div>
-              <div className="big" style={{ fontSize: 36 }}>
+              <div className="big" style={{ fontSize: 26 }}>
                 {fmt(view.records)}
               </div>
               <div className="s">records</div>
             </div>
             {diag.lifted_features_total !== undefined && (
               <div>
-                <div className="big" style={{ fontSize: 36 }}>
+                <div className="big" style={{ fontSize: 26 }}>
                   {fmt(diag.lifted_features_total)}
                 </div>
                 <div className="s">lifted features</div>
@@ -296,14 +296,14 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
             )}
             {diag.matched_query_features_total !== undefined && (
               <div>
-                <div className="big" style={{ fontSize: 36 }}>
+                <div className="big" style={{ fontSize: 26 }}>
                   {fmt(diag.matched_query_features_total)}
                 </div>
                 <div className="s">matched features</div>
               </div>
             )}
             <div>
-              <div className="big o" style={{ fontSize: 36 }}>
+              <div className="big o" style={{ fontSize: 26 }}>
                 {rows.length}
               </div>
               <div className="s">suggestions</div>
@@ -374,6 +374,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
 // ── review names ─────────────────────────────────────────────────────────
 
 const KEEP = "";
+const NEW = "__new__";
 
 export function Names({ run, onState }: { run: RunState; onState: (s: RunState) => void }) {
   const [view, setView] = useState<any>(null);
@@ -382,6 +383,7 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
   const [save, setSave] = useState<Record<string, string[]>>({});
   const [refAdd, setRefAdd] = useState<string[]>([]);
   const [newCanonical, setNewCanonical] = useState("");
+  const [newFor, setNewFor] = useState<string | null>(null);
   const { busy, run: act } = useAction();
   const toast = useToast();
   const chrome = useChrome();
@@ -531,26 +533,11 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
       <header className="col" style={{ gap: 10 }}>
         <div className="kick o">Step 2 of 3 · Review names</div>
         <h1 className="h1">{rows.length ? `${rows.length} name${rows.length > 1 ? "s" : ""} to decide` : "Nothing to decide"}</h1>
-        <p className="lead">
-          {rows.length
-            ? "These names are not in the alias database. Map the ones you trust; anything left raw keeps its original name in the output."
-            : "Every query gene name is already in the alias config."}
+        <p className="s">
+          {view.virus} · <span className="mono">{view.config}</span> · {view.canonicals.length} canonical names
+          {rows.length ? " · map the names you trust; the rest keep their raw name" : " · every query gene name is already known"}
         </p>
       </header>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 24px", borderTop: "2px solid var(--ink)", borderBottom: "1px solid var(--rule)", padding: "14px 0", fontSize: 14 }}>
-        <span>
-          Virus <b>{view.virus}</b>
-        </span>
-        <span>
-          Alias config <span className="mono">{view.config}</span>
-        </span>
-        <span>{view.canonicals.length} canonical names</span>
-        {rows.length > 0 && view.status === "ok" && (
-          <span className="s" style={{ marginLeft: "auto" }}>
-            Position check: {counts.match} match one reference gene · {counts.spans} span several genes · {counts.inside} lie inside a gene
-          </span>
-        )}
-      </div>
       {view.status === "error" && <Banner>Position check unavailable (tblastn could not run). Decide from the names, or use the LLM.</Banner>}
 
       {view.unknown_ref.length > 0 && (
@@ -577,30 +564,20 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
 
       {rows.length > 0 ? (
         <section className="sec">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <div className="sec-head">
             <h2 className="h2">Names to decide</h2>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <input className="inp sm" style={{ width: 180 }} placeholder="New canonical name" aria-label="New canonical name" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} />
-              <button
-                className="btn"
-                disabled={!newCanonical.trim() || !!busy}
-                onClick={() => {
-                  addCanonicals([newCanonical.trim()]);
-                  setNewCanonical("");
-                }}
-              >
-                Add canonical name
-              </button>
-              <button className="btn p" disabled={!view.llm || !!busy} onClick={llm} title={view.llm ? "" : "Set VIRALIFT_LLM_ENABLED=1 and OPENAI_API_KEY to use the LLM"}>
+            {view.status === "ok" ? (
+              <span className="s">
+                Position check: {counts.match} match one gene · {counts.spans} span several · {counts.inside} lie inside a gene
+              </span>
+            ) : null}
+            {view.llm && (
+              <button className="btn sm" disabled={!!busy} onClick={llm}>
                 {busy === "llm" ? <Spinner /> : null} Suggest with LLM
               </button>
-            </div>
+            )}
           </div>
-          <p className="s">
-            {view.llm
-              ? "LLM gets names, qualifiers, record IDs, coordinates and canonical names — never sequences. Suggestions pre-fill the choices; you still decide."
-              : "LLM suggestions are off (no API key). The position check below is usually enough."}
-          </p>
+          {view.llm && <p className="s">The LLM gets names, qualifiers, record IDs, coordinates and canonical names, never sequences. Its suggestions pre-fill the choices; you still decide.</p>}
           {view.llm_diagnostics?.status && view.llm_diagnostics.status !== "reviewed" && <Banner>LLM review {view.llm_diagnostics.status}; the position-based suggestions were kept.</Banner>}
           <div style={{ overflowX: "auto" }}>
             <table className="mx tl" style={{ minWidth: 820 }}>
@@ -647,17 +624,43 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
                           value={chosen}
                           onChange={(e) => {
                             const v = e.target.value;
+                            if (v === NEW) {
+                              setNewFor(r.key);
+                              return;
+                            }
                             setMap({ ...map, [r.key]: v });
                             if (!v) setSave({ ...save, [r.key]: [] });
                           }}
                         >
-                          <option value={KEEP}>— exclude / keep raw —</option>
+                          <option value={KEEP}>Keep raw name</option>
                           {view.canonicals.map((c: string) => (
                             <option key={c} value={c}>
                               {c}
                             </option>
                           ))}
+                          <option value={NEW}>+ New canonical name…</option>
                         </select>
+                        {newFor === r.key && (
+                          <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                            <input className="inp sm" autoFocus aria-label="New canonical name" placeholder="ORF5a" value={newCanonical} onChange={(e) => setNewCanonical(e.target.value)} />
+                            <button
+                              className="btn sm"
+                              disabled={!newCanonical.trim() || !!busy}
+                              onClick={async () => {
+                                const name = newCanonical.trim();
+                                await addCanonicals([name]);
+                                setMap({ ...map, [r.key]: name });
+                                setNewCanonical("");
+                                setNewFor(null);
+                              }}
+                            >
+                              Add
+                            </button>
+                            <button className="btn g" onClick={() => setNewFor(null)}>
+                              Cancel
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td style={{ paddingTop: 14 }}>
                         {chosen ? (

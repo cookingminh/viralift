@@ -1,10 +1,11 @@
 // Alias manager (C13 canonical aliases · C14 other tabs and dialogs)
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, download, fmt } from "../api";
 import { useChrome } from "../App";
+import { lanes } from "../maps";
 import { Check, Dialog, Seg, Spinner, useAction, useToast } from "../ui";
 
-type Tab = "aliases" | "references" | "keywords" | "excluded";
+type Tab = "aliases" | "references" | "keywords" | "excluded" | "settings";
 
 export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) => void }) {
   const [viruses, setViruses] = useState<any[] | null>(null);
@@ -39,10 +40,9 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
   if (!viruses) return null;
   return (
     <main className="wrap">
-      <header className="col" style={{ gap: 10 }}>
+      <header className="col" style={{ gap: 6 }}>
         <div className="kick">Alias manager</div>
         <h1 className="h1">Alias database</h1>
-        <p className="lead">The shared vocabulary every run uses to standardise gene names. Every edit saves immediately and writes a timestamped backup.</p>
       </header>
       {viruses.length === 0 ? (
         <div className="empty">
@@ -53,8 +53,8 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
           </button>
         </div>
       ) : (
-        <div className="row" style={{ gap: "40px 48px" }}>
-          <nav aria-label="Viruses" className="col" style={{ flex: "1 1 220px", gap: 0 }}>
+        <div className="alias-page">
+          <nav aria-label="Viruses" className="col alias-nav" style={{ gap: 0 }}>
             <div className="kick" style={{ borderBottom: "2px solid var(--ink)", paddingBottom: 10 }}>
               Viruses · {viruses.length}
             </div>
@@ -65,59 +65,64 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
               </button>
             ))}
             <p className="s" style={{ margin: "12px 0 0" }}>
-              New viruses are added from Run pipeline when a reference is not recognised.
+              New viruses are added from Run pipeline.
             </p>
           </nav>
-          <div className="col" style={{ flex: "999 1 640px", gap: 24 }}>
+          <div className="col" style={{ gap: 20, minWidth: 0 }}>
             {!detail ? (
               <p className="s">
                 <Spinner /> Loading…
               </p>
             ) : (
               <>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-                  <h2 className="h2" style={{ fontSize: 30 }}>
+                <div className="col" style={{ gap: 4 }}>
+                  <h2 className="h2" style={{ fontSize: 22 }}>
                     {detail.virus}
                   </h2>
-                  <span className="mono" style={{ color: "var(--grey)" }} title={detail.path}>
-                    {detail.config}
+                  <span className="s">
+                    {fmt(detail.counts.canonical)} genes · {fmt(detail.counts.aliases)} aliases · {fmt(detail.counts.references)} reference{detail.counts.references === 1 ? "" : "s"} ·{" "}
+                    <span className="mono" title={detail.path}>
+                      {detail.config}
+                    </span>{" "}
+                    · every edit saves at once and writes a backup
                   </span>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 16, borderTop: "2px solid var(--ink)", paddingTop: 14 }}>
-                  {[
-                    ["canonical", detail.counts.canonical],
-                    ["aliases", detail.counts.aliases],
-                    ["references", detail.counts.references],
-                    ["excluded", detail.counts.excluded],
-                    ["keywords", detail.counts.keywords],
-                  ].map(([k, v]) => (
-                    <div key={k as string}>
-                      <div className="big" style={{ fontSize: 34 }}>
-                        {fmt(v as number)}
-                      </div>
-                      <div className="s">{k}</div>
-                    </div>
+                <div className="tabs" role="tablist">
+                  {(
+                    [
+                      ["aliases", "Canonical names"],
+                      ["references", `References · ${detail.counts.references}`],
+                      ["keywords", `Keywords · ${detail.counts.keywords}`],
+                      ["excluded", `Excluded · ${detail.counts.excluded}`],
+                      ["settings", "Settings"],
+                    ] as [Tab, string][]
+                  ).map(([k, label]) => (
+                    <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+                      {label}
+                    </button>
                   ))}
                 </div>
-                <Seg
-                  value={tab}
-                  onChange={setTab}
-                  options={[
-                    { value: "aliases", label: "Canonical aliases" },
-                    { value: "references", label: "Reference genomes" },
-                    { value: "keywords", label: "Detection keywords" },
-                    { value: "excluded", label: "Excluded names" },
-                  ]}
-                  style={{ alignSelf: "flex-start" }}
-                />
                 {tab === "aliases" && <AliasesTab detail={detail} edit={edit} busy={busy} />}
                 {tab === "references" && <ReferencesTab detail={detail} edit={edit} onDetail={setDetail} setViruses={setViruses} />}
                 {tab === "keywords" && <KeywordsTab detail={detail} edit={edit} busy={busy} />}
                 {tab === "excluded" && <ExcludedTab detail={detail} edit={edit} busy={busy} />}
-                <Danger detail={detail} edit={edit} busy={busy} />
-                <button className="btn g" style={{ alignSelf: "flex-start", paddingLeft: 0 }} onClick={() => download(`/aliases/${encodeURIComponent(detail.virus)}/config`)}>
-                  Advanced · download the raw JSON
-                </button>
+                {tab === "settings" && (
+                  <>
+                    <section className="sec">
+                      <div className="sec-head">
+                        <h2 className="h2">Config file</h2>
+                      </div>
+                      <p className="p">
+                        <span className="mono">{detail.path}</span>
+                      </p>
+                      <button className="btn sm" style={{ alignSelf: "flex-start" }} onClick={() => download(`/aliases/${encodeURIComponent(detail.virus)}/config`)}>
+                        Download the raw JSON
+                      </button>
+                    </section>
+                    <RenameVirus key={detail.virus} detail={detail} edit={edit} busy={busy} />
+                    <Danger detail={detail} edit={edit} busy={busy} />
+                  </>
+                )}
               </>
             )}
           </div>
@@ -134,151 +139,318 @@ function lines(text: string) {
     .filter(Boolean);
 }
 
-function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
-  const [q, setQ] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [canonical, setCanonical] = useState("");
-  const [aliasText, setAliasText] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
-  const [rowText, setRowText] = useState("");
-  const [confirm, setConfirm] = useState<any>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const all = [...detail.canonicals].sort((a, b) => b.aliases.length - a.aliases.length);
-    if (!s) return all;
-    return all.filter((c: any) => c.name.toLowerCase().includes(s) || c.aliases.some((a: string) => a.toLowerCase().includes(s)));
-  }, [detail, q]);
+// One gene per row on the left, the picked gene's aliases as a plain list on
+// the right. Aliases that differ only in letter case share a row (the config
+// matches names case-insensitively, so removing one removes them all).
+function groupAliases(aliases: string[]) {
+  const groups = new Map<string, string[]>();
+  for (const a of aliases) {
+    const k = a.trim().toLowerCase();
+    groups.set(k, [...(groups.get(k) ?? []), a]);
+  }
+  return [...groups.values()].sort((x, y) => x[0].localeCompare(y[0], undefined, { sensitivity: "base" }));
+}
+
+function Highlight({ text, q }: { text: string; q: string }) {
+  if (!q) return <>{text}</>;
+  const i = text.toLowerCase().indexOf(q);
+  if (i < 0) return <>{text}</>;
   return (
     <>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
-        <input className="inp" aria-label="Search canonical or alias" placeholder="Search canonical or alias" style={{ flex: "1 1 240px" }} value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn p" onClick={() => setAdding(!adding)}>
-          + Add canonical
-        </button>
-      </div>
-      {adding && (
-        <div className="sec" style={{ gap: 12 }}>
-          <div className="row" style={{ gap: 16, alignItems: "flex-end" }}>
-            <div className="fld" style={{ flex: "1 1 200px" }}>
-              <label htmlFor="cn">Canonical name</label>
-              <input id="cn" className="inp" value={canonical} onChange={(e) => setCanonical(e.target.value)} placeholder="e.g. ORF5a" />
-            </div>
-            <div className="fld" style={{ flex: "2 1 300px" }}>
-              <label htmlFor="ca">Aliases · one per line, optional</label>
-              <textarea id="ca" className="ta" value={aliasText} onChange={(e) => setAliasText(e.target.value)} />
-            </div>
+      {text.slice(0, i)}
+      <mark className="hl">{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  );
+}
+
+function GeneStrip({ map, names, picked, onPick }: { map: any; names: Set<string>; picked: string | null; onPick: (n: string) => void }) {
+  // Drawn at the panel's real width so labels keep their size in a narrow window.
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(1000);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setW(Math.max(320, Math.floor(el.clientWidth)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const x0 = 4;
+  const x1 = W - 4;
+  const sx = (v: number) => x0 + ((v - 1) / Math.max(1, map.length - 1)) * (x1 - x0);
+  const placed = lanes(map.genes.map((g: any, i: number) => ({ s: g.start, e: g.end, pref: 0, ord: i, item: g })), 0);
+  const nL = Math.max(1, ...placed.map((p: any) => (p.lane ?? 0) + 1));
+  const laneH = 20;
+  const H = nL * (laneH + 4) + 20;
+  return (
+    <div ref={box}>
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: "block" }} role="img" aria-label={`Genes of ${map.id}`}>
+      {placed.map((p: any) => {
+        const g = p.item;
+        const y = (p.lane ?? 0) * (laneH + 4);
+        const x = sx(g.start);
+        const w = Math.max(3, sx(g.end) - x - 1.5);
+        const known = names.has(g.name);
+        const on = g.name === picked;
+        return (
+          <g key={g.name + g.start} onClick={() => known && onPick(g.name)} style={{ cursor: known ? "pointer" : "default" }}>
+            <rect x={x} y={y} width={w} height={laneH} className={`gs${on ? " on" : ""}${known ? "" : " unknown"}`} />
+            {w > g.name.length * 7 + 8 && (
+              <text x={x + w / 2} y={y + 14} textAnchor="middle" className={`gs-label${on ? " on" : ""}`}>
+                {g.name}
+              </text>
+            )}
+            <title>{known ? `${g.name} · ${g.start.toLocaleString("en-US")}–${g.end.toLocaleString("en-US")}` : `${g.name}: not a canonical name of this config`}</title>
+          </g>
+        );
+      })}
+      <text x={x0} y={H - 4} className="gs-axis">
+        {map.id} · {map.length.toLocaleString("en-US")} bp · click a gene
+      </text>
+    </svg>
+    </div>
+  );
+}
+
+function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newAliases, setNewAliases] = useState("");
+  const [aliasText, setAliasText] = useState("");
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [target, setTarget] = useState("");
+  const [undo, setUndo] = useState<{ canonical: string; names: string[] } | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const query = q.trim().toLowerCase();
+
+  // Reference order when there is a map, else most aliases first.
+  const order = useMemo(() => {
+    const pos = new Map<string, number>((detail.map?.genes ?? []).map((g: any, i: number) => [g.name, i]));
+    return [...detail.canonicals].sort((a: any, b: any) => (pos.get(a.name) ?? 999) - (pos.get(b.name) ?? 999) || b.aliases.length - a.aliases.length);
+  }, [detail]);
+  const shown = useMemo(
+    () => (query ? order.filter((c: any) => c.name.toLowerCase().includes(query) || c.aliases.some((a: string) => a.toLowerCase().includes(query))) : order),
+    [order, query],
+  );
+  const names = useMemo(() => new Set<string>(detail.canonicals.map((c: any) => c.name)), [detail]);
+  useEffect(() => {
+    if (!shown.length) return;
+    if (!picked || !shown.some((c: any) => c.name === picked)) setPicked(shown[0].name);
+  }, [shown, picked]);
+  useEffect(() => {
+    setTicked(new Set());
+    setTarget("");
+  }, [picked]);
+
+  const current = detail.canonicals.find((c: any) => c.name === picked);
+  const groups = current ? groupAliases(current.aliases) : [];
+  const visible = query && current && !current.name.toLowerCase().includes(query) ? groups.filter((g) => g.some((a) => a.toLowerCase().includes(query))) : groups;
+  const tickedNames = groups.filter((g) => ticked.has(g[0])).flat();
+
+  const remove = async (list: string[]) => {
+    if (!current || !list.length) return;
+    if (await edit("remove_aliases", { canonical: current.name, names: list })) {
+      setUndo({ canonical: current.name, names: list });
+      setTicked(new Set());
+    }
+  };
+
+  return (
+    <>
+      {detail.map && (
+        <section className="sec">
+          <div className="sec-head">
+            <h2 className="h2">Genes on the reference</h2>
+            <span className="s">dashed: the reference names a gene this config has no canonical for</span>
           </div>
-          <div>
-            <button
-              className="btn p"
-              disabled={!canonical.trim() || !!busy}
-              onClick={async () => {
-                if (await edit("add_canonical", { canonical, names: lines(aliasText) })) {
-                  setCanonical("");
-                  setAliasText("");
-                  setAdding(false);
-                }
-              }}
-            >
-              Save canonical
+          <GeneStrip map={detail.map} names={names} picked={picked} onPick={setPicked} />
+        </section>
+      )}
+
+      <div className="alias-cols">
+        <section className="sec">
+          <div className="sec-head">
+            <h2 className="h2">Genes · {detail.canonicals.length}</h2>
+            <button className="btn sm" onClick={() => setAdding(!adding)}>
+              {adding ? "Cancel" : "+ Add gene"}
             </button>
           </div>
-        </div>
-      )}
-      <div style={{ overflowX: "auto" }}>
-        <table className="mx tl">
-          <thead>
-            <tr>
-              <th style={{ width: "16%" }}>Canonical</th>
-              <th style={{ width: "58%" }}>Aliases</th>
-              <th style={{ width: "7%" }}>n</th>
-              <th style={{ width: "19%" }} />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((c: any) => (
-              <tr key={c.name} style={{ verticalAlign: "top" }}>
-                <th scope="row" style={{ font: "700 16px 'Inter Tight', sans-serif", paddingTop: 12 }}>
-                  {c.name}
-                  {c.parent && <div className="s">inside {c.parent}</div>}
-                </th>
-                <td style={{ paddingTop: 12, paddingBottom: 12 }}>
-                  {c.aliases.length ? (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                      {(expanded.has(c.name) || q.trim() ? c.aliases : c.aliases.slice(0, 10)).map((a: string) => (
-                        <button key={a} className="pill g" title={`${a}\nClick to remove this alias`} onClick={() => setConfirm({ op: "remove_aliases", canonical: c.name, names: [a], text: `Remove alias “${a}” from ${c.name}?` })}>
-                          {a.length > 60 ? a.slice(0, 58) + "…" : a} ×
-                        </button>
+          {adding && (
+            <div className="col" style={{ gap: 8, borderBottom: "1px solid var(--rule)", paddingBottom: 12 }}>
+              <div className="fld">
+                <label htmlFor="cn">Canonical name</label>
+                <input id="cn" className="inp" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="ORF5a" />
+              </div>
+              <div className="fld">
+                <label htmlFor="ca">Aliases · one per line, optional</label>
+                <textarea id="ca" className="ta" value={newAliases} onChange={(e) => setNewAliases(e.target.value)} />
+              </div>
+              <button
+                className="btn p sm"
+                style={{ alignSelf: "flex-start" }}
+                disabled={!newName.trim() || !!busy}
+                onClick={async () => {
+                  if (await edit("add_canonical", { canonical: newName.trim(), names: lines(newAliases) })) {
+                    setPicked(newName.trim());
+                    setNewName("");
+                    setNewAliases("");
+                    setAdding(false);
+                  }
+                }}
+              >
+                Save gene
+              </button>
+            </div>
+          )}
+          <input className="inp sm" aria-label="Search genes and aliases" placeholder="Search genes and aliases" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="gene-list" role="listbox" aria-label="Canonical names">
+            {shown.map((c: any) => {
+              const hits = query ? c.aliases.filter((a: string) => a.toLowerCase().includes(query)).length : 0;
+              return (
+                <button key={c.name} role="option" aria-selected={c.name === picked} className={`gene-row${c.name === picked ? " on" : ""}`} onClick={() => setPicked(c.name)}>
+                  <span className="gene-name">
+                    <Highlight text={c.name} q={query} />
+                  </span>
+                  <span className="s">{query && hits ? `${hits} match${hits > 1 ? "es" : ""}` : c.aliases.length}</span>
+                </button>
+              );
+            })}
+            {shown.length === 0 && <p className="s">No gene or alias contains “{q}”.</p>}
+          </div>
+        </section>
+
+        <section className="sec">
+          {!current ? (
+            <p className="s">Pick a gene on the left.</p>
+          ) : (
+            <>
+              <div className="sec-head">
+                <h2 className="h2">
+                  {current.name} <span className="s" style={{ fontWeight: 400 }}>· {current.aliases.length} aliases</span>
+                </h2>
+                <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                  {undo && undo.canonical === current.name && (
+                    <button
+                      className="btn g"
+                      onClick={async () => {
+                        if (await edit("add_aliases", { canonical: undo.canonical, names: undo.names })) setUndo(null);
+                      }}
+                    >
+                      Undo remove
+                    </button>
+                  )}
+                  <button className="btn g quiet-danger" onClick={() => setConfirm(current.name)}>
+                    Delete gene
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                <textarea
+                  className="ta"
+                  aria-label={`Add aliases to ${current.name}`}
+                  placeholder={`Add aliases to ${current.name} · one per line`}
+                  style={{ minHeight: 38, flex: 1 }}
+                  rows={1}
+                  value={aliasText}
+                  onChange={(e) => setAliasText(e.target.value)}
+                />
+                <button
+                  className="btn sm"
+                  disabled={!aliasText.trim() || !!busy}
+                  onClick={async () => {
+                    if (await edit("add_aliases", { canonical: current.name, names: lines(aliasText) })) setAliasText("");
+                  }}
+                >
+                  Add
+                </button>
+              </div>
+              {ticked.size > 0 && (
+                <div className="bulk">
+                  <b>{ticked.size} selected</b>
+                  <button className="btn sm" onClick={() => remove(tickedNames)} disabled={!!busy}>
+                    Remove
+                  </button>
+                  <select className="inp sm" aria-label="Move to gene" value={target} onChange={(e) => setTarget(e.target.value)} style={{ width: 150 }}>
+                    <option value="">Move to…</option>
+                    {order
+                      .filter((c: any) => c.name !== current.name)
+                      .map((c: any) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
                       ))}
-                      {!q.trim() && c.aliases.length > 10 && (
-                        <button className="btn g sm" onClick={() => setExpanded((old) => { const next = new Set(old); next.has(c.name) ? next.delete(c.name) : next.add(c.name); return next; })}>
-                          {expanded.has(c.name) ? "Show fewer" : `+ ${c.aliases.length - 10} more`}
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="s">No alias yet</span>
-                  )}
-                  {open === c.name && (
-                    <div className="col" style={{ gap: 8, marginTop: 10 }}>
-                      <textarea className="ta" placeholder="One alias per line" value={rowText} onChange={(e) => setRowText(e.target.value)} autoFocus />
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <button
-                          className="btn p sm"
-                          disabled={!rowText.trim() || !!busy}
-                          onClick={async () => {
-                            if (await edit("add_aliases", { canonical: c.name, names: lines(rowText) })) {
-                              setRowText("");
-                              setOpen(null);
-                            }
-                          }}
-                        >
-                          Add aliases
-                        </button>
-                        <button className="btn g sm" onClick={() => setOpen(null)}>
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </td>
-                <td style={{ paddingTop: 12 }}>{c.aliases.length}</td>
-                <td style={{ paddingTop: 6 }}>
+                  </select>
                   <button
-                    className="btn g"
-                    onClick={() => {
-                      setOpen(open === c.name ? null : c.name);
-                      setRowText("");
+                    className="btn sm"
+                    disabled={!target || !!busy}
+                    onClick={async () => {
+                      if (await edit("move_aliases", { canonical: current.name, target, names: tickedNames })) setTicked(new Set());
                     }}
                   >
-                    + aliases
+                    Move
                   </button>
-                  <button className="btn g o" onClick={() => setConfirm({ op: "delete_canonical", canonical: c.name, text: `Delete canonical ${c.name} and its ${c.aliases.length} aliases?` })}>
-                    Delete
+                  <button className="btn g" onClick={() => setTicked(new Set())}>
+                    Clear
                   </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+              )}
+              <div className="alias-list">
+                {visible.map((g) => {
+                  const on = ticked.has(g[0]);
+                  return (
+                    <div key={g[0]} className={`alias-row${on ? " on" : ""}`}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() => {
+                            const next = new Set(ticked);
+                            if (on) next.delete(g[0]);
+                            else next.add(g[0]);
+                            setTicked(next);
+                          }}
+                        />
+                        <span>
+                          <Highlight text={g[0]} q={query} />
+                          {g.length > 1 && <span className="s"> · {g.slice(1).join(" · ")}</span>}
+                        </span>
+                      </label>
+                      <button className="btn g row-action" onClick={() => remove(g)} disabled={!!busy}>
+                        Remove
+                      </button>
+                    </div>
+                  );
+                })}
+                {visible.length === 0 && <p className="s">{current.aliases.length ? "No alias of this gene matches the search." : "No aliases yet: add the names labs use for this gene."}</p>}
+              </div>
+            </>
+          )}
+        </section>
       </div>
+
       {confirm && (
-        <Dialog title="Confirm" onClose={() => setConfirm(null)} width={520}>
-          <h2 className="h2">{confirm.op === "delete_canonical" ? "Delete canonical?" : "Remove alias?"}</h2>
-          <p className="p">{confirm.text} This cannot be undone from the app, but a backup is written first.</p>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button className="btn" onClick={() => setConfirm(null)}>
-              Cancel
-            </button>
+        <Dialog title="Delete gene?" onClose={() => setConfirm(null)} width={480}>
+          <h2 className="h2">Delete {confirm}?</h2>
+          <p className="p">
+            Its {detail.canonicals.find((c: any) => c.name === confirm)?.aliases.length ?? 0} aliases go with it. A backup of the config is written first.
+          </p>
+          <div style={{ display: "flex", gap: 8 }}>
             <button
-              className="btn e p"
+              className="btn a"
               onClick={async () => {
-                await edit(confirm.op, { canonical: confirm.canonical, names: confirm.names ?? [] });
+                await edit("delete_canonical", { canonical: confirm });
                 setConfirm(null);
+                setPicked(null);
               }}
             >
-              {confirm.op === "delete_canonical" ? "Yes, delete canonical" : "Yes, remove"}
+              Delete gene
+            </button>
+            <button className="btn" onClick={() => setConfirm(null)}>
+              Cancel
             </button>
           </div>
         </Dialog>
@@ -333,7 +505,7 @@ function ReferencesTab({ detail, edit, onDetail, setViruses }: { detail: any; ed
                       Make default
                     </button>
                   )}
-                  <button className="btn g o" onClick={() => edit("remove_reference", { ref_id: r.id })}>
+                  <button className="btn g quiet-danger" onClick={() => edit("remove_reference", { ref_id: r.id })}>
                     Remove
                   </button>
                 </td>
@@ -349,115 +521,151 @@ function ReferencesTab({ detail, edit, onDetail, setViruses }: { detail: any; ed
   );
 }
 
-function KeywordsTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
-  const [name, setName] = useState(detail.virus);
-  const [picked, setPicked] = useState<string[]>([]);
+// The list pattern of the Canonical names tab, for any list of names: paste to
+// add, search, Remove on hover, tick to remove several, Undo the last removal.
+function NameList(props: {
+  title: string;
+  help: string;
+  items: string[];
+  noun: string;
+  busy: string | null;
+  onAdd: (names: string[]) => Promise<any>;
+  onRemove: (names: string[]) => Promise<any>;
+}) {
+  const { items, noun, busy } = props;
+  const [q, setQ] = useState("");
   const [text, setText] = useState("");
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [undo, setUndo] = useState<string[] | null>(null);
+  const query = q.trim().toLowerCase();
+  const shown = [...items].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: "base" })).filter((n) => !query || n.toLowerCase().includes(query));
+  const remove = async (names: string[]) => {
+    if (await props.onRemove(names)) {
+      setUndo(names);
+      setTicked(new Set());
+    }
+  };
   return (
     <section className="sec">
-      <h2 className="h2">Detection keywords</h2>
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
-        <div className="fld" style={{ flex: "1 1 200px" }}>
-          <label htmlFor="k1">Virus name</label>
-          <input id="k1" className="inp" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <button className="btn" disabled={!name.trim() || name === detail.virus || !!busy} onClick={() => edit("rename", { name: name.trim() })}>
-          Save
-        </button>
+      <div className="sec-head">
+        <h2 className="h2">
+          {props.title} <span className="s" style={{ fontWeight: 400 }}>· {items.length}</span>
+        </h2>
+        {undo && (
+          <button
+            className="btn g"
+            onClick={async () => {
+              if (await props.onAdd(undo)) setUndo(null);
+            }}
+          >
+            Undo remove
+          </button>
+        )}
       </div>
-      <p className="s">Auto-detection matches these keywords against the reference metadata. Click to select for removal.</p>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {detail.keywords.map((k: string) => {
-          const on = picked.includes(k);
+      <p className="s">{props.help}</p>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <textarea className="ta" aria-label={`Add ${noun}s`} placeholder={`Add ${noun}s · one per line`} style={{ minHeight: 38, flex: 1 }} rows={1} value={text} onChange={(e) => setText(e.target.value)} />
+        {text.trim() && (
+          <button
+            className="btn sm"
+            disabled={!!busy}
+            onClick={async () => {
+              if (await props.onAdd(lines(text))) setText("");
+            }}
+          >
+            Add
+          </button>
+        )}
+      </div>
+      {items.length > 8 && <input className="inp sm" aria-label={`Search ${noun}s`} placeholder={`Search ${noun}s`} value={q} onChange={(e) => setQ(e.target.value)} />}
+      {ticked.size > 0 && (
+        <div className="bulk">
+          <b>{ticked.size} selected</b>
+          <button className="btn sm" disabled={!!busy} onClick={() => remove([...ticked])}>
+            Remove
+          </button>
+          <button className="btn g" onClick={() => setTicked(new Set())}>
+            Clear
+          </button>
+        </div>
+      )}
+      <div className="alias-list">
+        {shown.map((n) => {
+          const on = ticked.has(n);
           return (
-            <button key={k} className={`pill${on ? " f" : ""}`} onClick={() => setPicked(on ? picked.filter((x) => x !== k) : [...picked, k])}>
-              {k}
-              {on ? " ×" : ""}
-            </button>
+            <div key={n} className={`alias-row${on ? " on" : ""}`}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() => {
+                    const next = new Set(ticked);
+                    if (on) next.delete(n);
+                    else next.add(n);
+                    setTicked(next);
+                  }}
+                />
+                <span>
+                  <Highlight text={n} q={query} />
+                </span>
+              </label>
+              <button className="btn g row-action" disabled={!!busy} onClick={() => remove([n])}>
+                Remove
+              </button>
+            </div>
           );
         })}
-      </div>
-      <div className="fld">
-        <label htmlFor="k2">Add detection keywords</label>
-        <textarea id="k2" className="ta" placeholder="One keyword per line" value={text} onChange={(e) => setText(e.target.value)} />
-      </div>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <button
-          className="btn"
-          disabled={!text.trim() || !!busy}
-          onClick={async () => {
-            if (await edit("add_keywords", { names: lines(text) })) setText("");
-          }}
-        >
-          Add keywords
-        </button>
-        <button
-          className="btn g o"
-          disabled={!picked.length || !!busy}
-          onClick={async () => {
-            if (await edit("remove_keywords", { names: picked })) setPicked([]);
-          }}
-        >
-          Remove {picked.length} selected
-        </button>
+        {shown.length === 0 && <p className="s">{items.length ? `No ${noun} contains “${q}”.` : `No ${noun}s yet.`}</p>}
       </div>
     </section>
   );
 }
 
+function KeywordsTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
+  return (
+    <NameList
+      title="Detection keywords"
+      help={`Words in a reference's description or organism that identify ${detail.virus}. Setup and the crawler use them to recognise this virus.`}
+      items={detail.keywords}
+      noun="keyword"
+      busy={busy}
+      onAdd={(names) => edit("add_keywords", { names })}
+      onRemove={(names) => edit("remove_keywords", { names })}
+    />
+  );
+}
+
 function ExcludedTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
-  const [text, setText] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [q, setQ] = useState("");
-  const shown = detail.excluded.filter((n: string) => n.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <NameList
+      title="Excluded names"
+      help="Names that never become a gene, even if they look like one: usually precursors or labels shared by several genes."
+      items={detail.excluded}
+      noun="excluded name"
+      busy={busy}
+      onAdd={(names) => edit("add_excluded", { names })}
+      onRemove={(names) => edit("remove_excluded", { names })}
+    />
+  );
+}
+
+function RenameVirus({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
+  const [name, setName] = useState(detail.virus);
   return (
     <section className="sec">
-      <h2 className="h2">Excluded names</h2>
-      <p className="p">Names that never become a gene, even if they look like one — usually precursors or labels shared by several genes.</p>
-      <input className="inp" aria-label="Search excluded names" placeholder="Search excluded names" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div style={{ overflow: "auto", maxHeight: 360 }}>
-        <table className="mx tl">
-          <thead>
-            <tr>
-              <th style={{ width: 40 }} />
-              <th>Excluded name</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((n: string) => (
-              <tr key={n}>
-                <td>
-                  <Check on={picked.includes(n)} label={`Select ${n}`} onChange={(v) => setPicked(v ? [...picked, n] : picked.filter((x) => x !== n))} />
-                </td>
-                <td>{n}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="sec-head">
+        <h2 className="h2">Virus name</h2>
       </div>
-      <div className="fld">
-        <label htmlFor="x1">Add excluded names</label>
-        <textarea id="x1" className="ta" placeholder="One excluded name per line" value={text} onChange={(e) => setText(e.target.value)} />
-      </div>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <button
-          className="btn"
-          disabled={!text.trim() || !!busy}
-          onClick={async () => {
-            if (await edit("add_excluded", { names: lines(text) })) setText("");
-          }}
-        >
-          Add excluded names
-        </button>
-        <button
-          className="btn g o"
-          disabled={!picked.length || !!busy}
-          onClick={async () => {
-            if (await edit("remove_excluded", { names: picked })) setPicked([]);
-          }}
-        >
-          Remove {picked.length} selected
-        </button>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+        <div className="fld" style={{ flex: "1 1 260px" }}>
+          <label htmlFor="k1">Name in the registry</label>
+          <input id="k1" className="inp" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        {name.trim() && name !== detail.virus && (
+          <button className="btn sm" disabled={!!busy} onClick={() => edit("rename", { name: name.trim() })}>
+            Rename
+          </button>
+        )}
       </div>
     </section>
   );
@@ -467,7 +675,7 @@ function Danger({ detail, edit, busy }: { detail: any; edit: (op: string, b?: ob
   const [archive, setArchive] = useState(false);
   const [confirm, setConfirm] = useState(false);
   return (
-    <div className="sec e" style={{ marginTop: 16 }}>
+    <div className="sec e">
       <h2 className="h3" style={{ color: "var(--error)" }}>
         Danger zone · delete this virus
       </h2>

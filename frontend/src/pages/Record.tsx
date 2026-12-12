@@ -1,85 +1,78 @@
-// Results · gene detail and annotation check (C09), with the multi-reference
-// "why this reference" panel (C10).
+// Results · the selected record and gene, opened under the matrix on the
+// Results page (R1 on the design canvas): the two-track genome map, the gene
+// detail with its annotation check (C09) and "why this reference" (C10).
+// Nothing here changes the URL by itself, so the page never jumps.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fmt, pct } from "../api";
-import { useChrome } from "../App";
 import { RecordMap, SpanTrack, zoomControls, type View } from "../maps";
-import { HEALTH_LABEL, STATUS_HELP, statusLabel } from "../status";
-import { Banner, Check, Meter, Seg, Spinner, StatusTag, useAction, useToast } from "../ui";
+import { STATUS_HELP, statusLabel } from "../status";
+import { Banner, Fold, Meter, Seg, Spinner, StatusTag, useAction, useToast } from "../ui";
 import { Loading } from "./Names";
 import type { RunState } from "./Run";
 
-export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordId: string; gene?: string; go: (p: string) => void }) {
+export type RecordNav = { index: number; total: number; prev: () => void; next: () => void };
+
+export function RecordPanel({
+  run,
+  recordId,
+  gene,
+  onPick,
+  nav,
+  onChanged,
+}: {
+  run: RunState;
+  recordId: string;
+  gene?: string | null;
+  onPick: (gene: string) => void;
+  nav: RecordNav;
+  onChanged: () => void;
+}) {
   const [rec, setRec] = useState<any>(null);
   const [detail, setDetail] = useState<any>(null);
-  const [summary, setSummary] = useState<any>(null);
   const [aligned, setAligned] = useState(true);
   const [view, setView] = useState<View>(null);
   const [seqKind, setSeqKind] = useState<"aa" | "nt">("aa");
   const [allSeq, setAllSeq] = useState(false);
   const { busy, run: act } = useAction();
   const toast = useToast();
-  const chrome = useChrome();
-  useEffect(() => chrome({ guide: "record" }), [chrome]);
-
-  const loadRecord = useCallback(() => api.get(`/runs/${run.id}/records/${encodeURIComponent(recordId)}`).then(setRec), [run.id, recordId]);
+  // Switching record or gene keeps the current content on screen (dimmed)
+  // until the new one arrives: blanking it would shrink the page and make the
+  // browser jump the scroll position.
+  const loadRecord = useCallback(
+    () => api.get(`/runs/${run.id}/records/${encodeURIComponent(recordId)}`).then((r: any) => setRec({ ...r, _for: recordId })),
+    [run.id, recordId],
+  );
   useEffect(() => {
-    setRec(null);
-    setView(null);
     loadRecord().catch((e) => toast(e.message, "e"));
   }, [loadRecord, toast]);
-  useEffect(() => {
-    api.get(`/runs/${run.id}/results`).then(setSummary).catch(() => {});
-  }, [run.id]);
+  useEffect(() => setView(null), [recordId]);
+  const ready = rec?._for === recordId;
 
   // The gene to open: the one asked for, else the first that needs a look.
   const selected = useMemo(() => {
-    if (!rec) return null;
+    if (!rec || !ready) return null;
     if (gene && rec.features.some((f: any) => f.name === gene)) return gene;
     const look = rec.features.find((f: any) => f.mark === "l" || f.mark === "n");
     return (look ?? rec.features.find((f: any) => f.ref_start !== null) ?? rec.features[0])?.name ?? null;
-  }, [rec, gene]);
+  }, [rec, gene, ready]);
 
   useEffect(() => {
-    if (!selected) return setDetail(null);
+    if (!selected) return;
     setAllSeq(false);
-    api.get(`/runs/${run.id}/records/${encodeURIComponent(recordId)}/genes/${encodeURIComponent(selected)}`).then(setDetail).catch((e) => toast(e.message, "e"));
+    api
+      .get(`/runs/${run.id}/records/${encodeURIComponent(recordId)}/genes/${encodeURIComponent(selected)}`)
+      .then((g: any) => setDetail({ ...g, _for: recordId }))
+      .catch((e) => toast(e.message, "e"));
   }, [run.id, recordId, selected, toast]);
 
-  const pick = (name: string) => go(`run/record/${encodeURIComponent(recordId)}/${encodeURIComponent(name)}`);
-
-  const look = useMemo(() => {
-    if (!summary) return [];
-    const seen = new Set<string>();
-    const out: { record: string; gene: string; text: string }[] = [];
-    for (const f of summary.flags) {
-      if (seen.has(f.record)) continue;
-      seen.add(f.record);
-      out.push({ record: f.record, gene: f.gene, text: `${f.label} ${f.status.includes("identity") && f.identity != null ? Math.round(f.identity) + "%" : statusLabel(f.status, "l").toLowerCase()}` });
-    }
-    for (const r of summary.records) {
-      if (out.length >= 12) break;
-      if (!seen.has(r.id) && (r.health === "partial" || r.health === "failed" || r.health === "no_genes")) {
-        seen.add(r.id);
-        out.push({ record: r.id, gene: "", text: HEALTH_LABEL[r.health].toLowerCase() });
-      }
-    }
-    return out;
-  }, [summary]);
-  const order: string[] = useMemo(() => (look.length ? look.map((l) => l.record) : summary?.records.map((r: any) => r.id) ?? []), [look, summary]);
-  const at = order.indexOf(recordId);
-  const step = (d: number) => {
-    const next = order[(at + d + order.length) % order.length];
-    const l = look.find((x) => x.record === next);
-    go(`run/record/${encodeURIComponent(next)}${l?.gene ? "/" + encodeURIComponent(l.gene) : ""}`);
-  };
-
+  const pick = onPick;
   const action = (name: string) =>
     act(name, async () => {
       const out = await api.post(`/runs/${run.id}/records/${encodeURIComponent(recordId)}/genes/${encodeURIComponent(selected!)}/${name}`);
       toast(out.message, out.ok ? undefined : "e");
       setDetail(out.gene);
       await loadRecord();
+      onChanged();
     });
 
   if (!rec) return <Loading />;
@@ -87,35 +80,36 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
   const hi = aligned ? Math.max(rec.reference.length, rec.length + rec.placement.offset) : Math.max(rec.reference.length, rec.length);
   const zc = zoomControls(view, setView, lo, hi);
   const review = rec.features.filter((f: any) => f.mark === "l" || f.mark === "n").length;
-  const d = detail && detail.name === selected ? detail : null;
+  const d = detail;
+  const stale = !ready || !detail || detail._for !== recordId || detail.name !== selected;
   const choice = rec.choice;
 
   return (
-    <main className="wrap">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-        <div className="s">
-          <a href="#/run/results" onClick={(e) => (e.preventDefault(), go("run/results"))}>
-            Results
-          </a>{" "}
-          / {recordId} / <b style={{ color: "var(--ink)" }}>{d?.label ?? selected}</b>
+    <div className="col" style={{ gap: 28 }} aria-busy={!ready}>
+      <section className={`sec${ready ? "" : " stale"}`}>
+        <div className="sec-head">
+          <h2 className="h2">
+            <span className="num">②</span> Record <span className="mono" style={{ fontSize: 17 }}>{recordId}</span>
+          </h2>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="btn sm" disabled={nav.total < 2} onClick={nav.prev} title="Previous record in the matrix (↑)">
+              ↑ Previous
+            </button>
+            <button className="btn sm" disabled={nav.total < 2} onClick={nav.next} title="Next record in the matrix (↓)">
+              ↓ Next
+            </button>
+          </div>
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          {look.length > 0 && <span className="pill o">Worth a look · {look.length}</span>}
-          <button className="btn" disabled={order.length < 2} onClick={() => step(-1)}>
-            ← Previous
-          </button>
-          <button className="btn" disabled={order.length < 2} onClick={() => step(1)}>
-            Next →
-          </button>
-        </div>
-      </div>
-
-      <header className="col" style={{ gap: 6 }}>
-        <h1 className="h1">{recordId}</h1>
         <p className="s">
           {fmt(rec.length)} bp · {rec.annotated ? "annotated record" : "no annotation"} · {rec.placed} of {rec.expected} genes placed
-          {review > 0 ? ` · ${review} to review` : ""}
+          {review > 0 ? (
+            <>
+              {" · "}
+              <span className="o-text">{review} to review</span>
+            </>
+          ) : null}
           {rec.reference.letter ? ` · reference ${rec.reference.letter} · ${rec.reference.label}` : ""}
+          {nav.total > 0 && nav.index >= 0 ? ` · row ${nav.index + 1} of ${fmt(nav.total)}` : ""}
           {rec.description ? ` · ${rec.description}` : ""}
         </p>
         {rec.error && (
@@ -123,13 +117,6 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
             <b>This record failed:</b> {rec.error}
           </Banner>
         )}
-      </header>
-
-      <section className="sec">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-          <h2 className="h2">Genome map</h2>
-          <span className="s">Drag to pan · Ctrl + scroll to zoom · double-click to zoom in</span>
-        </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
           <Seg
             label="Coordinates"
@@ -168,18 +155,6 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
               Zoom to {d.label}
             </button>
           )}
-          {look.length > 0 && (
-            <>
-              <span className="s" style={{ marginLeft: "auto" }}>
-                Worth a look:
-              </span>
-              {look.slice(0, 4).map((l) => (
-                <button key={l.record} className={`pill ${l.record === recordId ? "f" : "g"}`} onClick={() => go(`run/record/${encodeURIComponent(l.record)}${l.gene ? "/" + encodeURIComponent(l.gene) : ""}`)}>
-                  {l.record} · {l.text}
-                </button>
-              ))}
-            </>
-          )}
         </div>
         <RecordMap
           refLabel={rec.reference.label}
@@ -195,6 +170,7 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
           view={view}
           setView={setView}
         />
+        <Fold id="map-legend" label="Legend">
         <div className="legend">
           <span>
             <span className="sw" style={{ background: "var(--ref)" }} /> reference gene
@@ -217,15 +193,23 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
           <span>Lanes are reading frames +1, +2, +3</span>
         </div>
         <div className="s">
-          Ribbons join each reference gene to where it landed. Click a gene, a ribbon or a row below to open it.{rec.placement.flipped ? " This record is the reverse complement of the reference; aligned view draws it mirrored." : ""}
+          Ribbons join each reference gene to where it landed. Click a gene, a ribbon or a row below to open it · drag to pan · Ctrl + scroll to zoom.
         </div>
+        </Fold>
+        {rec.placement.flipped && <p className="s">This record is the reverse complement of the reference; aligned view draws it mirrored.</p>}
       </section>
 
       {d && (
-        <div className="row" style={{ gap: "40px 48px" }}>
-          <section className={`sec${d.mark === "l" || d.mark === "n" ? " o" : ""}`} style={{ flex: "1 1 460px" }}>
+        <section className={`sec${d.mark === "l" || d.mark === "n" ? " o" : ""}${stale ? " stale" : ""}`}>
+          <div className="sec-head">
+            <h2 className="h2">
+              <span className="num">③</span> Gene <span style={{ fontWeight: 800 }}>{d.label}</span>
+            </h2>
+            <span className="s">← → other genes of this record</span>
+          </div>
+          <div className="row" style={{ gap: "28px 48px" }}>
+          <section className="sec" style={{ flex: "1 1 460px" }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <h2 className="h2">{d.label}</h2>
               <span className={`pill ${d.mark === "l" || d.mark === "n" ? "o" : d.mark === "x" || d.mark === "q" ? "g" : ""}`} title={STATUS_HELP[d.status]}>
                 {statusLabel(d.status, d.mark)}
               </span>
@@ -236,7 +220,7 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
             <div className="grid2" style={{ gap: 20 }}>
               <div className="col" style={{ gap: 6 }}>
                 <span className="lbl">Coverage</span>
-                <span className={`big${d.status.includes("coverage") ? " o" : ""}`} style={{ fontSize: 34 }}>
+                <span className={`big${d.status.includes("coverage") ? " o" : ""}`} style={{ fontSize: 24 }}>
                   {pct(d.coverage)}
                 </span>
                 <Meter value={d.coverage} cutoff={d.cutoffs.coverage} warn={d.status.includes("coverage")} />
@@ -244,7 +228,7 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
               </div>
               <div className="col" style={{ gap: 6 }}>
                 <span className="lbl">Identity</span>
-                <span className={`big${d.status.includes("identity") ? " o" : ""}`} style={{ fontSize: 34 }}>
+                <span className={`big${d.status.includes("identity") ? " o" : ""}`} style={{ fontSize: 24 }}>
                   {pct(d.identity)}
                 </span>
                 <Meter value={d.identity} cutoff={d.cutoffs.identity} warn={d.status.includes("identity")} />
@@ -301,7 +285,8 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
                       Checks
                     </th>
                     <td colSpan={2}>
-                      start codon {d.has_start ? "✓" : "✗"} · stop codon {d.has_stop ? "✓" : "✗"} · in frame {d.in_frame ? "✓" : "✗"}
+                      start codon {d.has_start ? "✓" : "✗"} · stop codon {d.has_stop ? "✓" : "✗"} · in frame {d.in_frame ? "✓" : "✗"} ·{" "}
+                      {d.internal_stop ? <span className="o-text">stop codon inside the gene ✗ (codon {d.internal_stop})</span> : "no stop inside ✓"}
                     </td>
                   </tr>
                 )}
@@ -310,8 +295,13 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
             {d.ref_start !== null && (
               <>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className={`btn${d.approved ? "" : " p"}`} disabled={!!busy || !d.has_sequence} onClick={() => action("keep")}>
-                    {busy === "keep" ? <Spinner /> : null} {d.approved ? `Kept as ${d.label} · undo` : `Keep as ${d.label}`}
+                  <button
+                    className={`btn${d.approved ? "" : " p"}`}
+                    disabled={!!busy || !d.has_sequence}
+                    onClick={() => action("keep")}
+                    title={d.has_sequence ? "Export this gene even if it misses the filters" : "No sequence to export"}
+                  >
+                    {busy === "keep" ? <Spinner /> : null} {d.approved ? "✓ Approved for export · undo" : "Approve for export"}
                   </button>
                   <button className="btn" disabled={!!busy} onClick={() => action("relift")}>
                     {busy === "relift" ? <Spinner /> : null} Re-lift with tblastn
@@ -320,10 +310,7 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
                     {d.excluded ? "Include again" : "Exclude"}
                   </button>
                 </div>
-                <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-                  <Check on={d.approved} disabled={!d.has_sequence || !!busy} onChange={() => action("keep")} label="Approve for FASTA export" /> Approve for FASTA export
-                  {d.excluded && <span className="s"> · left out of the export</span>}
-                </label>
+                {d.excluded && <span className="s">Left out of the export.</span>}
               </>
             )}
           </section>
@@ -374,13 +361,16 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
               <p className="s">No sequence for this gene on the record.</p>
             )}
           </section>
-        </div>
+          </div>
+        </section>
       )}
 
       {choice && <WhyReference choice={choice} recordId={recordId} />}
 
       <section className="sec">
-        <h2 className="h3">All genes on this record</h2>
+        <div className="sec-head">
+          <h2 className="h2">All genes on this record</h2>
+        </div>
         <div style={{ overflowX: "auto" }}>
           <table className="mx tl">
             <thead>
@@ -418,7 +408,7 @@ export function RecordPage({ run, recordId, gene, go }: { run: RunState; recordI
           </table>
         </div>
       </section>
-    </main>
+    </div>
   );
 }
 
