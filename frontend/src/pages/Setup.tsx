@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, bytes, fmt, pct } from "../api";
 import { useChrome } from "../App";
 import { MultiRefMap, RefMap } from "../maps";
-import { Banner, Dot, Drop, Seg, Spinner, Toggle, useAction } from "../ui";
+import { Banner, Dot, Drop, Seg, Slider, Spinner, Toggle, useAction } from "../ui";
 import type { RunState } from "./Run";
 
 type Saved = { id: string; virus_name: string; length: number; genes: number; default?: boolean; description?: string };
@@ -451,15 +451,11 @@ function MultiPreview({ view }: { view: any }) {
 
 function RunOptions({ options, put }: { options: any; put: (b: object) => void }) {
   const [draft, setDraft] = useState({
-    min_coverage: String(Math.round(options.min_coverage * 100)),
-    min_identity: String(Math.round(options.min_identity * 100)),
     evalue: String(options.evalue),
     rescue_window: String(options.rescue_window),
   });
   const commit = () => {
     const next = {
-      min_coverage: Math.max(0, Math.min(100, Number(draft.min_coverage))) / 100,
-      min_identity: Math.max(0, Math.min(100, Number(draft.min_identity))) / 100,
       evalue: Number(draft.evalue),
       rescue_window: Math.max(10, Math.min(500, Math.round(Number(draft.rescue_window)))),
     };
@@ -502,8 +498,8 @@ function RunOptions({ options, put }: { options: any; put: (b: object) => void }
         <div className="col" style={{ flex: "1 1 380px", gap: 12 }}>
           <span className="lbl">Thresholds · tblastn and annotation check</span>
           <div className="grid2">
-            {field("min_coverage", "Min coverage (%)")}
-            {field("min_identity", "Min identity (%)")}
+            <Slider id="min_coverage" label="Min coverage" value={Math.round(options.min_coverage * 100)} onCommit={(v) => put({ options: { min_coverage: v / 100 } })} />
+            <Slider id="min_identity" label="Min identity" value={Math.round(options.min_identity * 100)} onCommit={(v) => put({ options: { min_identity: v / 100 } })} />
             {field("evalue", "E-value")}
             {field("rescue_window", "Rescue window (bp)")}
           </div>

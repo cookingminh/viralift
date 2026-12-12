@@ -243,3 +243,41 @@ export function useAction() {
   );
   return { busy, run };
 }
+
+/** A 0–100 % threshold dragged with the mouse (or arrow keys). The number
+ * follows the thumb live; the value is saved when the thumb is let go. */
+export function Slider(props: { id: string; label: string; value: number; onCommit: (v: number) => void; min?: number; max?: number; step?: number; unit?: string; hint?: string }) {
+  const { id, label, value, onCommit, min = 0, max = 100, step = 1, unit = "%" } = props;
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const commit = () => {
+    if (v !== value) onCommit(v);
+  };
+  const pct = ((v - min) / Math.max(1, max - min)) * 100;
+  return (
+    <div className="fld slider">
+      <div className="slider-head">
+        <label htmlFor={id}>{label}</label>
+        <output htmlFor={id}>
+          {v}
+          {unit}
+        </output>
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={v}
+        onChange={(e) => setV(Number(e.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        onBlur={commit}
+        style={{ "--p": `${pct}%` } as React.CSSProperties}
+        aria-valuetext={`${v}${unit}`}
+      />
+      {props.hint && <span className="s">{props.hint}</span>}
+    </div>
+  );
+}

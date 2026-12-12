@@ -4,7 +4,7 @@ import { api, download, fmt, pct } from "../api";
 import { useChrome } from "../App";
 import { RecordMap, RefMap, type View } from "../maps";
 import { statusLabel } from "../status";
-import { Check, Dot, Meter, Seg, Spinner, Toggle, useAction, useToast } from "../ui";
+import { Check, Dot, Meter, Seg, Slider, Spinner, Toggle, useAction, useToast } from "../ui";
 import { Loading } from "./Names";
 import type { RunState } from "./Run";
 
@@ -43,12 +43,6 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
   const setNaming = (n: object) => put({ naming: { ...naming, ...n } });
   const fieldsLeft = Object.keys(view.fields).filter((f) => !naming.fields.includes(f));
   const exported = view.genes.filter((g: any) => selected.has(g.label) && view.per_gene[g.label]);
-  const commitLimits = () => {
-    const cov = Number(limits.cov);
-    const id = Number(limits.id);
-    if (Number.isNaN(cov) || Number.isNaN(id)) return;
-    put({ min_coverage: Math.max(0, Math.min(100, cov)) / 100, min_identity: Math.max(0, Math.min(100, id)) });
-  };
 
   return (
     <main className="wrap">
@@ -139,15 +133,9 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
                 title="Include features that need review"
                 help="Tick the cases you inspected. Approved features export even if they miss the filters."
               />
-              <div className="grid2" style={{ maxWidth: 420 }}>
-                <div className="fld">
-                  <label htmlFor="lc">Min coverage (%)</label>
-                  <input id="lc" className="inp" inputMode="decimal" value={limits.cov} onChange={(e) => setLimits({ ...limits, cov: e.target.value })} onBlur={commitLimits} onKeyDown={(e) => e.key === "Enter" && commitLimits()} />
-                </div>
-                <div className="fld">
-                  <label htmlFor="li">Min identity (%)</label>
-                  <input id="li" className="inp" inputMode="decimal" value={limits.id} onChange={(e) => setLimits({ ...limits, id: e.target.value })} onBlur={commitLimits} onKeyDown={(e) => e.key === "Enter" && commitLimits()} />
-                </div>
+              <div className="grid2" style={{ maxWidth: 460 }}>
+                <Slider id="lc" label="Min coverage" value={Math.round(s.min_coverage * 100)} onCommit={(v) => put({ min_coverage: v / 100 })} />
+                <Slider id="li" label="Min identity" value={Math.round(s.min_identity)} onCommit={(v) => put({ min_identity: v })} />
               </div>
               {s.include_review && view.review_rows.length > 0 && (
                 <>
