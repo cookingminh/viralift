@@ -1,7 +1,7 @@
 // Step 1 · Setup (C01 no files yet · C02 one reference · C03 several references)
 import { useEffect, useState } from "react";
 import { api, bytes, fmt, pct } from "../api";
-import { useAppInfo, useChrome } from "../App";
+import { useChrome } from "../App";
 import { MultiRefMap, RefMap } from "../maps";
 import { Banner, Dot, Drop, Seg, Spinner, Toggle, useAction } from "../ui";
 import type { RunState } from "./Run";
@@ -12,7 +12,6 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
   const [view, setView] = useState<any>(null);
   const { busy, run: act } = useAction();
   const chrome = useChrome();
-  const info = useAppInfo();
   useEffect(() => chrome({ guide: "setup" }), [chrome]);
 
   useEffect(() => {
@@ -51,7 +50,6 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
   const savedLabel = (e: Saved) => `${e.virus_name || "Unknown virus"} · ${e.id} · ${fmt(e.length)} bp · ${e.genes} genes${e.default ? " · default" : ""}`;
   const refChoice = view.ref_key?.startsWith("saved:") ? view.ref_key : view.ref_key ? "upload" : "";
   const uploadedRef = view.ref_key?.startsWith("upload:") ? view.uploads.find((u: any) => `upload:${u.id}` === view.ref_key) : null;
-  const nothing = !query && !view.ref_key && !(view.ref_keys?.length);
 
   const hint = (() => {
     if (several) {
@@ -71,17 +69,19 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
       <header className="col" style={{ gap: 10 }}>
         <div className="kick">Step 1 of 3 · Setup</div>
         <h1 className="h1">Set up a run</h1>
-        {nothing && (
-          <p className="lead">
-            Upload one well-annotated reference and the genomes to standardise. ViraLift picks direct extraction or tblastn lifting per record and only asks about gene names it cannot resolve.
-          </p>
-        )}
       </header>
       {lost && <Banner tone="k">The app was restarted, so the previous run is gone. This is a fresh one.</Banner>}
 
-      <div className="row" style={{ gap: 48 }}>
-        <section className="sec" style={{ flex: "1 1 440px" }}>
-          <h2 className="h2">Query records</h2>
+      <div className="setup-cols">
+        <section className="sec">
+          <div className="sec-head">
+            <h2 className="h2">Query records</h2>
+            {!query && (
+              <a href="#/crawler" className="s" onClick={(e) => (e.preventDefault(), go("crawler"))}>
+                Fetch from NCBI →
+              </a>
+            )}
+          </div>
           {query ? (
             <>
               <div className="file">
@@ -109,35 +109,30 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
             </>
           ) : (
             <>
-              <Drop title="Drop GenBank files here, or browse" hint="One file with one or more genomes; annotation is optional" onFiles={uploadQuery} busy={busy === "query"} />
-              <p className="s">
-                No data yet?{" "}
-                <a href="#/crawler" onClick={(e) => (e.preventDefault(), go("crawler"))}>
-                  Fetch genomes from NCBI in Data crawler →
-                </a>
-              </p>
+              <Drop title="Drop GenBank files here, or browse" hint=".gb / .gbk · one or more genomes · annotation optional" onFiles={uploadQuery} busy={busy === "query"} />
             </>
           )}
         </section>
 
-        <section className="sec" style={{ flex: "1 1 440px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+        <section className="sec">
+          <div className="sec-head">
             <h2 className="h2">{several ? "References" : "Reference"}</h2>
             <Seg
               label="How many references"
               value={view.mode}
               onChange={(mode) => put({ mode })}
               options={[
-                { value: "one", label: "One reference" },
-                { value: "several", label: "Several references" },
+                { value: "one", label: "One" },
+                { value: "several", label: "Several" },
               ]}
             />
           </div>
           {!several ? (
             <>
+              {!view.ref_key && <Drop title="Drop a GenBank file here, or browse" hint=".gb / .gbk · one well-annotated record" onFiles={uploadRefs} busy={busy === "refs"} />}
               {saved.length > 0 && (
                 <div className="fld">
-                  <label htmlFor="ref">Saved reference</label>
+                  <label htmlFor="ref">{view.ref_key ? "Reference" : "Or pick a saved reference"}</label>
                   <select
                     id="ref"
                     className="inp"
@@ -154,7 +149,6 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
                   </select>
                 </div>
               )}
-              {!view.ref_key && <Drop title="Drop a GenBank file here, or browse" hint="One well-annotated GenBank record (.gb, .gbk)" onFiles={uploadRefs} busy={busy === "refs"} />}
               {view.ref_key?.startsWith("saved:") && (
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                   {preview?.entry?.default && <span className="pill f">default</span>}
@@ -177,7 +171,6 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
                   </button>
                 </div>
               )}
-              {!view.ref_key && <p className="s">The reference is remembered after the run, so next time you only add the query.</p>}
             </>
           ) : (
             <MultiPicker view={view} saved={saved} put={put} upload={uploadRefs} busy={busy === "refs"} />
@@ -189,40 +182,6 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
       {several && multi && <MultiPreview view={view} />}
 
       {Boolean(query || view.ref_key || view.ref_keys?.length) && <RunOptions options={view.options} put={put} />}
-
-      {nothing && (
-        <aside className="row" style={{ gap: 48 }}>
-          <section className="sec" style={{ flex: "1 1 420px" }}>
-            <h2 className="h3">How a run works</h2>
-            {[
-              "Every record is placed against the reference’s genes: copied from its own annotation, or found with tblastn.",
-              "Names the alias config does not know are shown to you once. Everything else is renamed silently.",
-              "You review the few calls that look off, then export one gene — e.g. ORF5 — as FASTA.",
-            ].map((t, i) => (
-              <div key={i} style={{ display: "flex", gap: 14 }}>
-                <span className="big" style={{ fontSize: 32, width: 28 }}>
-                  {i + 1}
-                </span>
-                <p className="p">{t}</p>
-              </div>
-            ))}
-          </section>
-          <section className="sec" style={{ flex: "1 1 340px" }}>
-            <h2 className="h3">File requirements</h2>
-            <ul className="p" style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6 }}>
-              <li>Reference: exactly one GenBank record with usable CDS or mat_peptide annotations.</li>
-              <li>Query: one or more GenBank records; annotations are optional.</li>
-              <li>
-                Extensions <span className="mono">.gb</span> and <span className="mono">.gbk</span>.
-              </li>
-              <li>
-                The alias config is auto-detected from <span className="mono">virus_alias_registry.json</span>.
-              </li>
-            </ul>
-            {info?.data_dir && <p className="s">Your configs and references are kept in {info.data_dir}.</p>}
-          </section>
-        </aside>
-      )}
 
       <div className="foot">
         <button className="btn a" disabled={!view.ready || busy === "continue"} onClick={proceed}>
@@ -383,7 +342,7 @@ function MultiPreview({ view }: { view: any }) {
         {cards.map((c: any, i: number) => (
           <div key={c.letter} className="col" style={{ gap: 4 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-              <span className="big" style={{ fontSize: 32 }}>
+              <span className="big" style={{ fontSize: 24 }}>
                 {c.letter}
               </span>
               <span className={`pill ${i === 0 ? "f" : "g"}`}>{i === 0 ? "Main" : "Extra"}</span>
