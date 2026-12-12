@@ -57,6 +57,15 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
     ],
   },
   crawler: { title: "Data crawler", body: ["Build a GenBank dataset from NCBI, split it by virus using the registry keywords, then send one virus's file into the pipeline."] },
+  settings: {
+    title: "Settings",
+    body: [
+      "NCBI: the email NCBI asks every client for, and an optional API key for faster downloads. The Data crawler uses both.",
+      "LLM alias review: turn it on and add an OpenAI API key to get a Suggest with LLM button on the Names step. Only uncertain name rows are sent.",
+      "Updates: check whether a newer ViraLift is out. The desktop app installs it and restarts; your settings, alias configs and references are kept.",
+      "Keys are stored in the settings file shown under Files, readable only by your user account, and are never shown in full again.",
+    ],
+  },
   alias: {
     title: "Alias manager",
     body: [

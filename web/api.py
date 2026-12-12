@@ -13,11 +13,13 @@ from fastapi.staticfiles import StaticFiles
 from app.src.paths import DATA_DIR, REGISTRY_PATH
 from ui.reference_library import list_references
 from web import __version__, core, jobs, library, results
+from web import settings as app_settings
 from web.core import StepError
 
 FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 
 app = FastAPI(title="ViraLift", version=__version__)
+app_settings.apply()  # saved NCBI / LLM settings into the environment
 
 
 @app.exception_handler(StepError)
@@ -56,13 +58,33 @@ def _download(text: str, name: str, mime: str = "text/plain") -> Response:
 @app.get("/api/app")
 def app_info() -> Dict[str, Any]:
     return {
-        "version": os.environ.get("VIRALIFT_VERSION") or __version__,
+        "version": _version(),
         "commit": os.environ.get("VIRALIFT_COMMIT"),
         "data_dir": str(DATA_DIR) if DATA_DIR else None,
         "registry": str(REGISTRY_PATH),
         "blast": core.blast_available(),
         "llm": core.llm_available(),
+        "desktop": os.environ.get("VIRALIFT_DESKTOP") == "1",
     }
+
+
+def _version() -> str:
+    return os.environ.get("VIRALIFT_VERSION") or __version__
+
+
+@app.get("/api/settings")
+def get_settings() -> Dict[str, Any]:
+    return app_settings.view()
+
+
+@app.put("/api/settings")
+def put_settings(body: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
+    return app_settings.update(body)
+
+
+@app.get("/api/update")
+def update_check() -> Dict[str, Any]:
+    return app_settings.check_update(_version())
 
 
 @app.get("/api/jobs/{job_id}")

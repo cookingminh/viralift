@@ -37,6 +37,7 @@ from ui.reference_library import (
     set_default,
     suggest_reference,
 )
+from web import settings as app_settings
 from web.core import StepError, reference_genes
 
 CRAWL_DIR = OUTPUT_DIR / "gbcrawler"
@@ -330,21 +331,25 @@ def _accessions(raw: str) -> List[str]:
     return list(dict.fromkeys(a for a in re.split(r"[\s,;]+", raw or "") if a))
 
 
-def count(body: Dict[str, Any]) -> Dict[str, Any]:
-    email = (body.get("email") or "").strip()
+def _ncbi(body: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+    """The NCBI email and API key: from the request, else from Settings."""
+    saved = app_settings.ncbi()
+    email = (body.get("email") or saved["email"] or "").strip()
     if not email:
-        raise StepError("NCBI asks for an email address before any request.")
-    fetch_mod.configure(email, body.get("api_key") or None)
+        raise StepError("NCBI asks for an email address before any request. Add it in Settings.")
+    return email, (body.get("api_key") or saved["api_key"] or None)
+
+
+def count(body: Dict[str, Any]) -> Dict[str, Any]:
+    email, api_key = _ncbi(body)
+    fetch_mod.configure(email, api_key)
     query = build_query(body)
-    total = fetch_mod.count_query(query, api_key=body.get("api_key") or None)
+    total = fetch_mod.count_query(query, api_key=api_key)
     return {"query": query, "count": total, "ledger": len(split_mod.load_ledger(LEDGER))}
 
 
 def crawl(body: Dict[str, Any], report: Callable) -> Dict[str, Any]:
-    email = (body.get("email") or "").strip()
-    if not email:
-        raise StepError("NCBI asks for an email address before any request.")
-    api_key = body.get("api_key") or None
+    email, api_key = _ncbi(body)
     fetch_mod.configure(email, api_key)
     stamp = date.today().strftime("%Y%m%d")
     out = CRAWL_DIR / f"{stamp}_{(body.get('virus') or 'crawl').replace(' ', '_')}"

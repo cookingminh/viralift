@@ -44,6 +44,8 @@ config/      alias configs, virus_alias_registry.json, references/, backups/,
              export_settings.json
 output/      crawler downloads
 logs/        viralift.log
+settings.json  NCBI email and API key, LLM review switch, OpenAI key and model
+               (Settings page; readable by this user only, web/settings.py)
 ```
 
 On first start it is seeded from `app/config` (your current alias configs and
