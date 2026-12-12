@@ -259,9 +259,9 @@ export function Crawler({ go }: { go: (p: string) => void }) {
           )}
           {ncbi && !ncbi.email && (
             <p className={needEmail ? "o-text" : "s"} style={{ fontSize: 12.5 }}>
-              NCBI asks for an email before any request.{" "}
+              NCBI email required.{" "}
               <a href="#/settings" onClick={(e) => (e.preventDefault(), go("settings"))}>
-                Add it in Settings →
+                Add in Settings
               </a>
             </p>
           )}

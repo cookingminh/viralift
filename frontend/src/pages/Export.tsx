@@ -9,19 +9,20 @@ import { Loading } from "./Names";
 import type { RunState } from "./Run";
 
 const REASON: Record<string, string> = {
-  no_sequence: "with no sequence (No hit, Not in sequence)",
-  review: "need review — approve them below to export",
-  option_off: "rescued or extrapolated, with that option off",
-  status: "with another status the filter leaves out",
-  coverage: "under the coverage limit",
-  identity: "under the identity limit",
-  excluded: "left out by you",
+  no_sequence: "no sequence",
+  review: "need review",
+  option_off: "rescued or extrapolated",
+  status: "other status",
+  coverage: "low coverage",
+  identity: "low identity",
+  excluded: "excluded by you",
 };
 
 export function Export({ run, go }: { run: RunState; go: (p: string) => void }) {
   const [view, setView] = useState<any>(null);
   const [limits, setLimits] = useState<{ cov: string; id: string } | null>(null);
   const [inspect, setInspect] = useState<any>(null);
+  const [showLeft, setShowLeft] = useState(false);
   const { busy, run: act } = useAction();
   const chrome = useChrome();
   useEffect(() => chrome({ guide: "export" }), [chrome]);
@@ -64,7 +65,7 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
           <div>
             <h2 className="h2">Results table (TSV)</h2>
             <p className="s" style={{ margin: "4px 0 0" }}>
-              Every feature with coordinates, status and method.
+              One row per feature: coordinates, status, method.
             </p>
           </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -113,7 +114,7 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
                   </button>
                 ))}
               </div>
-              <span className="s">Click a gene on the reference or in the list to add or remove it. Numbers are the genes that passed the run.</span>
+              <span className="s">Click a gene to add or remove it. Counts are genes that passed.</span>
             </div>
             <div className="col" style={{ gap: 8 }}>
               <span className="lbl">Output format</span>
@@ -134,7 +135,7 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
                 on={s.include_review}
                 onChange={(v) => put({ include_review: v })}
                 title="Include features that need review"
-                help="Tick the cases you inspected. Approved features export even if they miss the filters."
+                help="Approved features are exported regardless of the filters."
               />
               <div className="grid2" style={{ maxWidth: 460 }}>
                 <Slider id="lc" label="Min coverage" value={Math.round(s.min_coverage * 100)} onCommit={(v) => put({ min_coverage: v / 100 })} />
@@ -177,8 +178,8 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
                     <span className="s">
-                      {view.approved} reviewed feature{view.approved === 1 ? "" : "s"} approved for FASTA export
-                      {view.review_total > view.review_rows.length ? ` · first ${view.review_rows.length} of ${view.review_total} shown` : ""}.
+                      {view.approved} of {view.review_total} approved
+                      {view.review_total > view.review_rows.length ? ` · first ${view.review_rows.length} shown` : ""}
                     </span>
                     <button className="btn g" disabled={!view.approved} onClick={() => put({ clear_approvals: true })}>
                       Clear approvals
@@ -241,7 +242,7 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
               <div className="mono code" style={{ lineHeight: 1.8 }}>
                 {view.preview.length ? view.preview.map((h: string) => <div key={h}>&gt;{h}</div>) : <span className="s">No sequence passes these filters.</span>}
               </div>
-              <span className="s">Characters that break tree files ( ( ) , ; : ) become underscores. Your choice is remembered.</span>
+              <span className="s">( ) , ; : are replaced with _ for tree software.</span>
             </div>
 
             <div className="sec o" style={{ gap: 10 }}>
@@ -250,22 +251,29 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
                 <span className="p">sequences pass these filters</span>
               </div>
               {view.left_out.total > 0 && (
-                <details>
-                  <summary style={{ fontSize: 14, fontWeight: 600, cursor: "pointer" }}>{fmt(view.left_out.total)} left out by these filters: which ones, and why</summary>
-                  <ul className="p" style={{ margin: "10px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4 }}>
-                    {Object.entries(view.left_out.reasons).map(([k, v]) => (
-                      <li key={k}>
-                        {fmt(v as number)} {REASON[k] ?? k}
-                      </li>
-                    ))}
-                  </ul>
-                  <div style={{ overflow: "auto", maxHeight: 260, marginTop: 10 }}>
+                <div className="col" style={{ gap: 10 }}>
+                  <div className="left-out-head">
+                    <span className="p">
+                      <b>{fmt(view.left_out.total)}</b> excluded
+                      <span className="s">
+                        {Object.entries(view.left_out.reasons)
+                          .map(([k, v]) => ` · ${fmt(v as number)} ${REASON[k] ?? k}`)
+                          .join("")}
+                      </span>
+                    </span>
+                    <button className="btn sm" aria-expanded={showLeft} onClick={() => setShowLeft(!showLeft)}>
+                      {showLeft ? "Hide" : "View"}
+                    </button>
+                  </div>
+                  {showLeft && (
+                    <>
+                  <div style={{ overflow: "auto", maxHeight: 260 }}>
                     <table className="mx tl">
                       <thead>
                         <tr>
                           <th>Record</th>
                           <th>Gene</th>
-                          <th>Why left out</th>
+                          <th>Reason</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -294,13 +302,15 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
                     <WhyLeftOut key={inspect.record + inspect.name} run={run} row={inspect} settings={view.settings} go={go} onClose={() => setInspect(null)} />
                   ) : (
                     <p className="s" style={{ marginTop: 6 }}>
-                      Click a row to see that gene on the genome map, against the reference.
+                      Select a row to see it on the genome map.
                     </p>
                   )}
-                  <button className="btn g" style={{ paddingLeft: 0 }} onClick={() => download(`/runs/${run.id}/export/left-out`)}>
-                    Download this list (TSV)
+                  <button className="btn g" style={{ paddingLeft: 0, alignSelf: "flex-start" }} onClick={() => download(`/runs/${run.id}/export/left-out`)}>
+                    Download list (TSV)
                   </button>
-                </details>
+                    </>
+                  )}
+                </div>
               )}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
@@ -322,7 +332,7 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
             </div>
             {s.mode === "all" && naming.fields.indexOf("gene") < 0 && selected.size > 1 && (
               <span className="s">
-                Add the Gene field to the names, or sequences of different genes from one record get the same name (they are numbered _2, _3…).
+                Add the Gene field, or genes from one record share a name.
               </span>
             )}
           </div>
@@ -332,7 +342,7 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
       <div className="dlbar" role="region" aria-label="Download">
         <span className="p">
           <b>{fmt(view.candidates)}</b> sequences pass the filters
-          {view.left_out.total ? ` · ${fmt(view.left_out.total)} left out` : ""} · {fmt(selected.size)} gene{selected.size === 1 ? "" : "s"}
+          {view.left_out.total ? ` · ${fmt(view.left_out.total)} excluded` : ""} · {fmt(selected.size)} gene{selected.size === 1 ? "" : "s"}
           {s.mode === "all" ? " in one file" : ", one file each"}
         </span>
         <div style={{ display: "flex", gap: 8, marginLeft: "auto", flexWrap: "wrap" }}>
@@ -443,7 +453,7 @@ function WhyLeftOut({ run, row, settings, go, onClose }: { run: RunState; row: a
             {len && refLen
               ? `On the record ${fmt(len)} nt, the reference gene ${fmt(refLen)} nt (${Math.round((100 * len) / refLen)}%).`
               : f && f.start == null
-                ? "Not placed on the record: no gene is drawn for it on the lower track."
+                ? "Not found on this record."
                 : ""}{" "}
             Drag the map to pan, Ctrl + scroll to zoom.
           </p>

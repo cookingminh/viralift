@@ -326,7 +326,7 @@ export function MatrixLegend() {
         </svg>{" "}
         Much shorter than the reference gene
       </span>
-      <span>+n · names the reference does not have</span>
+      <span>+n · genes not in the reference</span>
     </div>
   );
 }

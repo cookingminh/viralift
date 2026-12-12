@@ -100,7 +100,7 @@ export default function App() {
           <TopBar mode={mode} onGuide={() => setGuide(true)} go={go} />
           {info && !info.blast && (
             <div className="update" role="status">
-              <b>BLAST+ is not installed.</b> Records without annotation cannot be lifted, and the position check is off. Install NCBI BLAST+ (tblastn on PATH) and restart ViraLift.
+              <b>BLAST+ not found.</b> Lifting and the position check are off. Install NCBI BLAST+ and restart ViraLift.
             </div>
           )}
           {mode === "settings" ? <Settings /> : mode === "crawler" ? <Crawler go={go} /> : mode === "alias" ? <AliasManager parts={parts} go={go} /> : <RunFlow parts={parts} go={go} />}

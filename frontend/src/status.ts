@@ -37,20 +37,20 @@ export function statusLabel(status: string, mark?: string): string {
 }
 
 export const STATUS_HELP: Record<string, string> = {
-  ok_rescued: "A boundary was moved to the nearest valid start or stop, e.g. stop +3 bp.",
-  ok_extrapolated: "Part of the gene was missing from the hit and was extended from the reference.",
-  ok_no_start_codon: "Passes, but has no start codon (often a frameshift product such as ORF1b).",
-  ok_gap_filled: "Placed between its neighbours where the hit was weak.",
-  invalid_boundaries: "Strong protein match, but the CDS fails a start / stop / frame check, or has a stop codon inside it (often a sequencing error or frameshift in the record).",
-  low_coverage: "The match covers less of the reference protein than the run's cut-off.",
-  low_identity: "The protein is less identical to the reference than the run's cut-off.",
-  low_coverage_and_identity: "Both coverage and identity are under the cut-offs.",
-  no_hit: "tblastn found nothing for this gene on the record.",
+  ok_rescued: "Boundary moved to the nearest valid start or stop.",
+  ok_extrapolated: "Extended from the reference where the hit was incomplete.",
+  ok_no_start_codon: "No start codon; expected for frameshift products such as ORF1b.",
+  ok_gap_filled: "Placed between neighbouring genes; the hit was weak.",
+  invalid_boundaries: "Good protein match, but a start, stop, frame or internal stop codon check fails.",
+  low_coverage: "Coverage below the cut-off.",
+  low_identity: "Identity below the cut-off.",
+  low_coverage_and_identity: "Coverage and identity below the cut-offs.",
+  no_hit: "No tblastn hit on this record.",
   translation_fail: "The sequence could not be translated.",
-  unresolved_name: "The annotated name could not be mapped to a gene.",
-  not_in_reference: "Annotated on the record, but the reference has no such gene.",
-  overlong_annotation: "The annotated feature is much longer than the reference gene.",
-  not_in_sequence: "The gene lies outside a partial record. Nothing to review.",
+  unresolved_name: "Annotated name not mapped to a gene.",
+  not_in_reference: "Annotated, but not in the reference.",
+  overlong_annotation: "Much longer than the reference gene.",
+  not_in_sequence: "Outside the sequenced region.",
 };
 
 export const HEALTH_LABEL: Record<string, string> = {

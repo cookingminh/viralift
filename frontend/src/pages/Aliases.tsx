@@ -47,7 +47,7 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
       {viruses.length === 0 ? (
         <div className="empty">
           <span className="h3">No viruses registered</span>
-          <p className="p">New viruses are added from Run pipeline when a reference is not recognised.</p>
+          <p className="p">Viruses are added from Run pipeline.</p>
           <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => go("run")}>
             Go to Run pipeline
           </button>
@@ -84,7 +84,7 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
                     <span className="mono" title={detail.path}>
                       {detail.config}
                     </span>{" "}
-                    · every edit saves at once and writes a backup
+                    · changes save automatically
                   </span>
                 </div>
                 <div className="tabs" role="tablist">
@@ -265,7 +265,7 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
         <section className="sec">
           <div className="sec-head">
             <h2 className="h2">Genes on the reference</h2>
-            <span className="s">dashed: the reference names a gene this config has no canonical for</span>
+            <span className="s">Dashed: no canonical name</span>
           </div>
           <GeneStrip map={detail.map} names={names} picked={picked} onPick={setPicked} />
         </section>
@@ -436,7 +436,7 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
         <Dialog title="Delete gene?" onClose={() => setConfirm(null)} width={480}>
           <h2 className="h2">Delete {confirm}?</h2>
           <p className="p">
-            Its {detail.canonicals.find((c: any) => c.name === confirm)?.aliases.length ?? 0} aliases go with it. A backup of the config is written first.
+            Its {detail.canonicals.find((c: any) => c.name === confirm)?.aliases.length ?? 0} aliases are deleted with it.
           </p>
           <div style={{ display: "flex", gap: 8 }}>
             <button
@@ -514,9 +514,9 @@ function ReferencesTab({ detail, edit, onDetail, setViruses }: { detail: any; ed
           </tbody>
         </table>
       ) : (
-        <p className="s">No saved reference yet. The reference of every run is saved here automatically, or upload one.</p>
+        <p className="s">No saved references. References used in a run are saved here.</p>
       )}
-      <p className="s">The default is pre-selected in Setup when a query looks like {detail.virus}.</p>
+      <p className="s">The default is used for new {detail.virus} runs.</p>
     </section>
   );
 }
@@ -639,7 +639,7 @@ function ExcludedTab({ detail, edit, busy }: { detail: any; edit: (op: string, b
   return (
     <NameList
       title="Excluded names"
-      help="Names that never become a gene, even if they look like one: usually precursors or labels shared by several genes."
+      help="Never treated as a gene, e.g. precursors or labels shared by several genes."
       items={detail.excluded}
       noun="excluded name"
       busy={busy}
@@ -679,9 +679,9 @@ function Danger({ detail, edit, busy }: { detail: any; edit: (op: string, b?: ob
       <h2 className="h3" style={{ color: "var(--error)" }}>
         Danger zone · delete this virus
       </h2>
-      <p className="p">Removes {detail.virus} from the registry. A backup is written first.</p>
+      <p className="p">Removes {detail.virus} from the registry. A backup is kept.</p>
       <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-        <Check on={archive} onChange={setArchive} label="Also archive and remove the alias config file" /> Also archive and remove the active alias config file
+        <Check on={archive} onChange={setArchive} label="Also archive the alias config file" /> Also archive the alias config file
       </label>
       <button className="btn e" style={{ alignSelf: "flex-start" }} disabled={!!busy} onClick={() => setConfirm(true)}>
         Delete virus from Alias manager
@@ -690,7 +690,7 @@ function Danger({ detail, edit, busy }: { detail: any; edit: (op: string, b?: ob
         <Dialog title="Delete virus?" onClose={() => setConfirm(false)} width={520}>
           <h2 className="h2">Delete {detail.virus}?</h2>
           <p className="p">
-            {detail.virus} is removed from the registry{archive ? ", and its alias config is archived to backups/ and removed" : ""}. A backup is written first.
+            {detail.virus} is removed from the registry{archive ? " and its alias config archived" : ""}. A backup is kept.
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button className="btn" onClick={() => setConfirm(false)}>

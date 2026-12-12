@@ -5,85 +5,80 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
   setup: {
     title: "Setup",
     body: [
-      "Add the genomes to standardise (query) and one well-annotated reference. A saved reference for the detected virus is picked for you.",
-      "Several references help when the query spans lineages one reference does not represent: each record is processed against the reference it is closest to.",
-      "Thresholds apply to tblastn and to the annotation check. The defaults are permissive for divergent viral genomes.",
-      "How a run works: every record is placed against the reference’s genes, copied from its own annotation or found with tblastn. Names the alias config does not know are shown to you once; everything else is renamed silently. Then you review the few calls that look off and export a gene as FASTA.",
-      "Files: the reference is one GenBank record with CDS or mat_peptide features; the query is one or more GenBank records, annotation optional (.gb, .gbk). Saved references and alias configs live in your ViraLift data folder.",
+      "Query: one or more GenBank records, annotated or not. Reference: one well-annotated GenBank record with CDS or mat_peptide features.",
+      "Several references: each record uses the closest one. Useful when the query spans several lineages.",
+      "Each record's genes are taken from its annotation or found with tblastn. Unknown names are reviewed in the next step.",
     ],
   },
   virus: {
     title: "Which virus is this?",
-    body: [
-      "No alias config matched the reference's metadata. Reuse a registered virus (and save a keyword so it is detected next time), or start a new config.",
-    ],
+    body: ["No alias config matches this reference. Choose a registered virus and save a keyword, or start a new config."],
   },
   bootstrap: {
     title: "New virus",
     body: [
-      "Canonical names are seeded from the reference. Query names are suggested as aliases only when their annotated span coincides (IoU ≥ 0.90) with a gene tblastn places on the same record.",
-      "Save strong gene symbols like GP5; exclude broad descriptions like “major envelope glycoprotein”.",
+      "Canonical names come from the reference. A query name is suggested as an alias when its span matches a gene placed by tblastn (IoU ≥ 0.90).",
+      "Save gene symbols such as GP5, not broad descriptions such as “major envelope glycoprotein”.",
     ],
   },
   names: {
     title: "Review names",
     body: [
-      "Each row is one exact set of names the alias config does not know. The map shows where that annotation sits on the reference, from a few sampled records lifted with tblastn.",
-      "A mapping applies to this run. Ticked rows are also saved to the alias config, so future runs recognise the name. Names shared with features meant to become something else are never pre-ticked.",
+      "Each row is a name the alias config does not know, shown where it sits on the reference.",
+      "Mappings apply to this run. Ticked ones are also saved to the alias config. Names shared by several genes are never pre-ticked.",
     ],
   },
-  running: { title: "Running", body: ["Each query record is routed independently: direct extraction from its annotation, or tblastn against the reference. Records that fail are logged and listed in the results."] },
+  running: { title: "Running", body: ["Each record is processed on its own: from its annotation, or with tblastn. Failures are listed in the results."] },
   results: {
     title: "Results",
     body: [
-      "One page, three panels. ① Records × genes: one row per record, one rectangle per gene call (hatched: placed by tblastn; orange corner: much shorter than the reference gene). ② Record: the record drawn under the reference, ribbons joining each gene to where it landed. ③ Gene: identity, coverage, coordinates, the annotation check and the sequence.",
-      "Click a cell or a record to open it under the matrix; the page does not move. Click a gene name in the matrix header to sort by it and export it.",
-      "Keys: ↑ ↓ previous / next record in the matrix's order, ← → previous / next gene of the record, J K next / previous gene that needs review. Review next does the same as J.",
-      "Approve for export keeps a flagged gene in the FASTA; Exclude leaves it out; Re-lift places it with tblastn instead. Unreviewed flags are left out of the export.",
+      "① Records × genes: one row per record, one cell per gene. Solid: from annotation. Hatched: placed by tblastn. Orange: needs review.",
+      "② Record: the record mapped against the reference. ③ Gene: coverage, identity, checks and sequence.",
+      "Keys: ↑ ↓ record · ← → gene · J K next / previous flag.",
+      "Approve for export keeps a flagged gene, Exclude drops it, Re-lift places it with tblastn. Unreviewed flags are not exported.",
     ],
   },
   record: {
     title: "Record and gene",
     body: [
-      "Ribbons join each reference gene to where it landed on the record. Ctrl + scroll zooms, drag pans, double-click zooms in.",
-      "The annotation check compares where the record's annotation and tblastn place the gene. Switch between them when they disagree. Checks lists start and stop codons, the reading frame, and any stop codon inside the gene.",
+      "Drag to pan, Ctrl + scroll or double-click to zoom.",
+      "When the annotation and tblastn disagree, switch between them. Checks: start codon, stop codon, frame, internal stop codons.",
     ],
   },
   export: {
     title: "Export",
     body: [
-      "Pick genes on the reference map or in the list. Approved features export even if they miss the filters; the left-out list says why every other gene was left out.",
-      "Sequence names are built from record metadata. Characters that break tree files become underscores. Your naming is remembered.",
+      "Pick genes on the map or in the list. Approved features are exported regardless of the filters.",
+      "Sequence names are built from record metadata and remembered for next time.",
     ],
   },
-  crawler: { title: "Data crawler", body: ["Build a GenBank dataset from NCBI, split it by virus using the registry keywords, then send one virus's file into the pipeline."] },
+  crawler: { title: "Data crawler", body: ["Download genomes from NCBI, split them by virus and send one file to Run pipeline. The NCBI email is set in Settings."] },
   settings: {
     title: "Settings",
     body: [
-      "NCBI: the email NCBI asks every client for, and an optional API key for faster downloads. The Data crawler uses both.",
-      "LLM alias review: turn it on and add an OpenAI API key to get a Suggest with LLM button on the Names step. Only uncertain name rows are sent.",
-      "Updates: check whether a newer ViraLift is out. The desktop app installs it and restarts; your settings, alias configs and references are kept.",
-      "Keys are stored in the settings file shown under Files, readable only by your user account, and are never shown in full again.",
+      "NCBI: email (required) and API key (optional), used by the Data crawler.",
+      "LLM alias review: needs an OpenAI API key. Only uncertain names are sent.",
+      "API keys are stored locally, readable only by your user account.",
     ],
   },
   alias: {
     title: "Alias manager",
     body: [
-      "The shared vocabulary every run uses to turn the names labs give a gene into one canonical name. Every edit saves at once and writes a timestamped backup of the config.",
-      "Canonical names: click a gene on the reference strip or in the list to see its aliases. One search covers gene names and aliases. Paste several aliases at once; tick rows to remove them together or move them to another gene; Undo puts the last removal back. Names that differ only in letter case share a row.",
-      "References: the saved reference genomes of this virus; the default is pre-selected in Setup. Keywords: words in a reference's description that identify the virus. Excluded: names that never become a gene (precursors, labels shared by several genes). Settings: the config file and deleting the virus.",
+      "Maps the names labs use to one canonical name per gene. Changes save automatically, with a backup.",
+      "Canonical names: pick a gene to edit its aliases. Paste several at once; select rows to remove or move them.",
+      "References: saved references, default first. Keywords: identify the virus in a reference. Excluded: names never treated as a gene.",
     ],
   },
 };
 
 const STATUSES: [string, string, string][] = [
-  ["d", "Direct", "Copied from the record's own annotation and confirmed against the reference protein."],
-  ["t", "Lifted", "Placed by tblastn: the reference protein searched on the record."],
-  ["r", "Rescued / adjusted", "A boundary was moved to the nearest valid start or stop (e.g. stop +3 bp), or the gene was extrapolated or gap-filled."],
-  ["l", "Needs review", "Low identity, low coverage, invalid boundary, longer than the gene, or an unresolved name."],
-  ["n", "No hit", "tblastn found nothing for this gene on the record, or translation failed."],
-  ["q", "Not comparable", "Annotated on the record but not in the reference, or an excluded name."],
-  ["x", "Not in sequence", "The gene lies outside a partial record. Nothing to review."],
+  ["d", "Direct", "From the record's annotation, checked against the reference protein."],
+  ["t", "Lifted", "Placed by tblastn."],
+  ["r", "Rescued / adjusted", "Boundary moved to a valid start or stop, or the gene was extrapolated or gap-filled."],
+  ["l", "Needs review", "Low identity or coverage, invalid boundary, overlong, or unresolved name."],
+  ["n", "No hit", "No tblastn hit, or translation failed."],
+  ["q", "Not comparable", "Not in the reference, or an excluded name."],
+  ["x", "Not in sequence", "Outside the sequenced region."],
 ];
 
 export function Guide({ page, onClose }: { page: string; onClose: () => void }) {
@@ -123,16 +118,16 @@ export function Guide({ page, onClose }: { page: string; onClose: () => void }) 
             <div className="col" style={{ gap: 6 }}>
               <Dot m="d" />
               <b>Direct</b>
-              <p className="p">The record already annotates the gene. Its name is mapped through the alias config, and the annotation check aligns it to the reference protein.</p>
+              <p className="p">The record annotates the gene. The name is mapped through the alias config.</p>
             </div>
             <div className="col" style={{ gap: 6 }}>
               <Dot m="t" />
               <b>tblastn</b>
-              <p className="p">The record has no usable annotation. The reference protein is searched on the record and the hit becomes the gene, with start, stop and frame checks.</p>
+              <p className="p">No usable annotation. The reference protein is searched on the record, then start, stop and frame are checked.</p>
             </div>
           </div>
           <h3 className="h3">One run, three steps</h3>
-          <p className="p">1 · Setup: reference and query. 2 · Names: decide the names the alias config does not know, once. 3 · Results: review the few calls that look off, then export a gene as FASTA.</p>
+          <p className="p">1 · Setup: query and reference. 2 · Names: map unknown names. 3 · Results: review flags and export FASTA.</p>
         </>
       )}
       {tab === "terms" && (

@@ -193,10 +193,10 @@ export function RecordPanel({
           <span>Lanes are reading frames +1, +2, +3</span>
         </div>
         <div className="s">
-          Ribbons join each reference gene to where it landed. Click a gene, a ribbon or a row below to open it · drag to pan · Ctrl + scroll to zoom.
+          Click a gene to open it · drag to pan · Ctrl + scroll to zoom.
         </div>
         </Fold>
-        {rec.placement.flipped && <p className="s">This record is the reverse complement of the reference; aligned view draws it mirrored.</p>}
+        {rec.placement.flipped && <p className="s">Reverse complement of the reference, shown mirrored.</p>}
       </section>
 
       {d && (
@@ -525,11 +525,10 @@ function WhyReference({ choice, recordId }: { choice: any; recordId: string }) {
           </div>
           {choice.elsewhere.length > 0 ? (
             <p className="p">
-              {choice.elsewhere.join(", ")} look{choice.elsewhere.length > 1 ? "" : "s"} more like another reference than the one this record used. A capsid or envelope gene that points elsewhere is worth a look — this is a pointer, not a
-              recombination test.
+              {choice.elsewhere.join(", ")} look{choice.elsewhere.length > 1 ? "" : "s"} closer to another reference. Not a recombination test.
             </p>
           ) : (
-            leaning.length > 0 && <p className="s">Every gene that leans clearly leans to the reference this record used.</p>
+            leaning.length > 0 && <p className="s">All genes are closest to this record’s reference.</p>
           )}
           {choice.added > 0 && <p className="s">{choice.added} gene(s) came from another reference.</p>}
         </div>

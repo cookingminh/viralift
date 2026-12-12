@@ -231,7 +231,7 @@ export function Results({
             )}
             {n.partial_records > 0 && (
               <>
-                <b style={{ color: "var(--ink)" }}>{fmt(n.partial_records)} partial records</b>: their {fmt(n.absent)} genes outside the sequenced region are left out of the pass rate.
+                <b style={{ color: "var(--ink)" }}>{fmt(n.partial_records)} partial records</b>: {fmt(n.absent)} genes outside the sequence are not counted.
               </>
             )}
           </p>
@@ -241,7 +241,7 @@ export function Results({
             <b>
               {n.failed} query record{n.failed > 1 ? "s" : ""} failed
             </b>{" "}
-            during processing and {n.failed > 1 ? "are" : "is"} left out of the pass rate.{" "}
+            and {n.failed > 1 ? "are" : "is"} not counted.{" "}
             <a href="#errors" onClick={(e) => (e.preventDefault(), setShowErrors(!showErrors))}>
               {showErrors ? "Hide" : "See"} processing errors
             </a>
@@ -337,7 +337,7 @@ export function Results({
         <Fold id="matrix-legend" label="Legend and keys">
           <MatrixLegend />
           <p className="s" style={{ marginTop: 6 }}>
-            Click a cell or a record to open it below · a gene name to sort by it and export it · keys ↑ ↓ record, ← → gene, J K next flag.
+            Keys: ↑ ↓ record · ← → gene · J K next flag
           </p>
         </Fold>
       </section>
@@ -372,7 +372,7 @@ export function Results({
         </a>
         <span className="s" style={{ marginLeft: "auto" }}>
           {view.approved > 0 && `${view.approved} approved · `}
-          {n.review > 0 ? `${fmt(n.review)} unreviewed will be left out` : "click a gene name in the matrix header to export another gene"}
+          {n.review > 0 ? `${fmt(n.review)} unreviewed will be left out` : ""}
         </span>
       </footer>
     </main>
@@ -409,7 +409,7 @@ function ReferencesUsed({ refs, onOpen }: { refs: any; onOpen: (id: string, g?: 
           ))}
         </div>
         <p className="s">
-          A record used the main reference unless another fit it clearly better. {refs.added > 0 ? `${refs.added} genes came from a reference other than the record’s own.` : ""}
+          Records use the main reference unless another fits clearly better.{refs.added > 0 ? ` ${refs.added} genes came from another reference.` : ""}
         </p>
         {showCompare && (
           <>
@@ -430,7 +430,7 @@ function ReferencesUsed({ refs, onOpen }: { refs: any; onOpen: (id: string, g?: 
             <b>
               {refs.far.length} record{refs.far.length > 1 ? "s are" : " is"} far from every reference
             </b>{" "}
-            (under {refs.far_identity}% protein identity to the closest). A closer reference would place their genes better.{" "}
+            (under {refs.far_identity}% protein identity).{" "}
             <a href="#" onClick={(e) => (e.preventDefault(), onOpen(refs.far[0].record))}>
               Open a far record
             </a>
@@ -441,13 +441,13 @@ function ReferencesUsed({ refs, onOpen }: { refs: any; onOpen: (id: string, g?: 
             <b>
               The references disagree on where {refs.boundary.length} gene{refs.boundary.length > 1 ? "s start" : " starts"} or end{refs.boundary.length > 1 ? "" : "s"}
             </b>{" "}
-            ({refs.boundary.join(", ")}). Their length can differ between records that used different references. Filter by reference to compare.
+            ({refs.boundary.join(", ")}): lengths may differ between references.
           </Banner>
         )}
-        {refs.kept_over > 0 && <Banner tone="k">{refs.kept_over} records kept the main reference although another fit slightly better: too little to change how a record lifts.</Banner>}
+        {refs.kept_over > 0 && <Banner tone="k">{refs.kept_over} records kept the main reference; another fit only slightly better.</Banner>}
         {refs.split > 0 && (
           <Banner tone="k">
-            {refs.split} record{refs.split > 1 ? "s have" : " has"} genes that look most like a reference they did not use. Open one and read <i>Gene by gene</i>.
+            {refs.split} record{refs.split > 1 ? "s have" : " has"} genes closer to another reference.
           </Banner>
         )}
       </div>
