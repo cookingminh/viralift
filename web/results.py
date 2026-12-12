@@ -7,16 +7,19 @@ lifts, FASTA filters and left-out reasons, without Streamlit.
 from __future__ import annotations
 
 import csv
+import multiprocessing
+import os
 import dataclasses
 import io
 import time
 from collections import Counter, deque
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from statistics import median
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from app.src.features.annotation_strategy import get_strategy, reference_levels
 from app.src.features.multi_ref import FAR_IDENTITY_PCT, letter, summarize_choices, tag
 from app.src.io.result_writer import summarize_counts
+from app.src.io.run_logger import log_error
 from app.src.lifting.base import PASS_STATUSES, STATUS_META, LiftedFeature
 from app.src.lifting.gene_presence import NOT_IN_SEQUENCE, missing_genes_outside_record, nothing_located
 from app.src.lifting.tblastn_lifter import process_one_query_record
@@ -97,9 +100,90 @@ def run_config(run: Run) -> PipelineConfig:
     )
 
 
+# Records are independent, and most of a run is CPU-bound protein alignment
+# (the annotation check), so a large run is spread over worker processes.
+# Each worker calls the same run_pipeline / run_pipeline_multi on one record,
+# so the rows are exactly those of a sequential run. Small runs stay in this
+# process: starting workers costs more than it saves.
+PARALLEL_MIN_RECORDS = 12
+_POOL = None
+_POOL_SIZE = 0
+
+
+def _workers() -> int:
+    env = os.environ.get("VIRALIFT_WORKERS")
+    if env and env.isdigit():
+        return max(1, int(env))
+    return max(1, min(8, (os.cpu_count() or 2) - 1))
+
+
+def _exit_with_parent(parent: int) -> None:
+    """Worker initializer: leave as soon as the server process is gone (the
+    desktop app quit, or the server was killed), so no worker lingers."""
+    import threading
+
+    def watch() -> None:
+        if os.name == "nt":
+            import ctypes
+            SYNCHRONIZE, INFINITE = 0x00100000, 0xFFFFFFFF
+            handle = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, parent)
+            if handle:
+                ctypes.windll.kernel32.WaitForSingleObject(handle, INFINITE)
+            os._exit(0)
+        while os.getppid() == parent:
+            time.sleep(1.0)
+        os._exit(0)
+
+    threading.Thread(target=watch, name="viralift-parent-watch", daemon=True).start()
+
+
+def _pool():
+    """One pool for the server's lifetime: workers start once and keep their
+    alignment caches warm between runs."""
+    global _POOL, _POOL_SIZE
+    size = _workers()
+    if _POOL is None or _POOL_SIZE != size:
+        if _POOL is not None:
+            _POOL.shutdown(wait=False, cancel_futures=True)
+        _POOL = ProcessPoolExecutor(
+            max_workers=size, mp_context=multiprocessing.get_context("spawn"),
+            initializer=_exit_with_parent, initargs=(os.getpid(),),
+        )
+        _POOL_SIZE = size
+    return _POOL
+
+
+def _reset_pool() -> None:
+    global _POOL
+    if _POOL is not None:
+        _POOL.shutdown(wait=False, cancel_futures=True)
+    _POOL = None
+
+
+def _one_record(job: Tuple) -> Dict[str, Any]:
+    """Process one record (in this process or a worker)."""
+    several, refs, ref_record, ref_features, ref_feature_type, lookup, cfg, record = job
+    t0 = time.time()
+    if several:
+        result = run_pipeline_multi(refs, [record], lookup, cfg)
+    else:
+        result = run_pipeline(ref_record, [record], ref_features, ref_feature_type, lookup, cfg)
+    return {
+        "features": result.all_results[0][1] if result.all_results else [],
+        "errors": result.errors,
+        "choices": dict(result.reference_choices) if several else {},
+        "ref_errors": list(result.reference_errors) if several else [],
+        "direct": result.direct_count,
+        "lifted": result.lifted_count,
+        "checked": result.annotations_checked,
+        "time": time.time() - t0,
+    }
+
+
 def execute(run: Run, report: Callable) -> Dict:
     """Run the pipeline record by record, so the screen can show each one as it
-    finishes. Each call is the real run_pipeline / run_pipeline_multi."""
+    finishes. Each record goes through the real run_pipeline /
+    run_pipeline_multi, in a worker process when the run is large."""
     remember_references(run)
     log_start(run)
     cfg = run_config(run)
@@ -107,51 +191,66 @@ def execute(run: Run, report: Callable) -> Dict:
     records = run.query_records
     total = len(records)
     expected = len(run.run_features())
-    all_results: Results = []
-    choices: Dict[str, Any] = {}
-    ref_errors: List[Dict] = []
-    errors: List[Dict] = []
+    outputs: List[Optional[Dict[str, Any]]] = [None] * total
     counts = {"direct": 0, "lifted": 0, "failed": 0}
     latest: deque = deque(maxlen=6)
     started = time.time()
-    main_label = run.references[0].label if run.several else run.ref_record.id
     strands = {f["name"]: f.get("strand") or "+" for f in run.ref_features}
+    job = lambda record: (run.several, run.references if run.several else None, run.ref_record,
+                          run.ref_features, run.ref_feature_type, lookup, cfg, record)
 
-    for index, record in enumerate(records):
-        try:
-            strategy, _ = get_strategy(record, lookup, allowed_types=reference_levels(run.ref_feature_type))
-        except Exception:
-            strategy = "tblastn"
-        route = "annotated → direct" if strategy == "direct" else (
-            "no annotation → tblastn against " + ("every reference" if run.several else main_label))
-        elapsed = time.time() - started
-        eta = (elapsed / index) * (total - index) if index else None
-        report(index, total, f"{record.id} · {route}", **counts, latest=list(latest), eta=eta)
-        t0 = time.time()
-        if run.several:
-            result = run_pipeline_multi(run.references, [record], lookup, cfg)
-            choices.update(result.reference_choices)
-            ref_errors.extend(result.reference_errors)
-        else:
-            result = run_pipeline(run.ref_record, [record], run.ref_features, run.ref_feature_type, lookup, cfg)
-        features = result.all_results[0][1] if result.all_results else []
-        all_results.append((record.id, features))
-        errors.extend(result.errors)
-        failed = bool(result.errors)
+    def finished(index: int, out: Dict[str, Any], done: int) -> None:
+        record = records[index]
+        outputs[index] = out
+        failed = bool(out["errors"])
         counts["failed"] += failed
         if not failed:
-            counts["direct"] += result.direct_count
-            counts["lifted"] += result.lifted_count
-        route_name = "failed" if failed else ("tblastn" if result.lifted_count else (
-            "direct + check" if result.annotations_checked else "direct"))
+            counts["direct"] += out["direct"]
+            counts["lifted"] += out["lifted"]
+        features = out["features"]
+        route_name = "failed" if failed else ("tblastn" if out["lifted"] else ("direct + check" if out["checked"] else "direct"))
         placed = sum(1 for f in features if f.status in PASS_STATUSES and f.query_start is not None and f.ref_start is not None)
         review = sum(1 for f in features if f.status in REVIEW_STATUSES)
         outside = missing_genes_outside_record(features, len(record.seq), strands) if not run.several else []
         latest.appendleft({
             "id": record.id, "route": route_name, "placed": placed, "expected": expected,
-            "review": review, "partial": bool(outside), "time": round(time.time() - t0, 2),
-            "error": result.errors[0]["error"] if failed else None,
+            "review": review, "partial": bool(outside), "time": round(out["time"], 2),
+            "error": out["errors"][0]["error"] if failed else None,
         })
+        elapsed = time.time() - started
+        eta = (elapsed / done) * (total - done) if done else None
+        report(done, total, f"{record.id} · {route_name}", **counts, latest=list(latest), eta=eta,
+               workers=workers)
+
+    workers = _workers() if total >= PARALLEL_MIN_RECORDS else 1
+    report(0, total, "Starting", **counts, latest=[], eta=None, workers=workers)
+    pending = list(range(total))
+    if workers > 1:
+        try:
+            pool = _pool()
+            futures = {pool.submit(_one_record, job(records[i])): i for i in pending}
+            done = 0
+            for future in as_completed(futures):
+                done += 1
+                finished(futures[future], future.result(), done)
+            pending = []
+        except Exception as exc:  # a broken pool must never lose the run
+            log_error("parallel run, continuing in one process", exc)
+            _reset_pool()
+            pending = [i for i in range(total) if outputs[i] is None]
+            workers = 1
+    for i in pending:
+        finished(i, _one_record(job(records[i])), sum(1 for o in outputs if o is not None) + 1)
+
+    all_results: Results = []
+    choices: Dict[str, Any] = {}
+    ref_errors: List[Dict] = []
+    errors: List[Dict] = []
+    for record, out in zip(records, outputs):
+        all_results.append((record.id, out["features"]))
+        errors.extend(out["errors"])
+        choices.update(out["choices"])
+        ref_errors.extend(out["ref_errors"])
 
     summary = summarize_counts(all_results)
     log_complete(run, summary)
