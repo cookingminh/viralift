@@ -186,7 +186,7 @@ export function Matrix(props: {
             <g key={g.name} data-col={g.name} className="mx-col" tabIndex={0} role="button" aria-label={`${g.label}: sort by it and export it`}>
               <rect x={r1(x0 + i * colW)} y={headY - 14} width={r1(colW)} height={34} fill="transparent" />
               <text x={r1(cx(i))} y={headY} textAnchor="middle" className={`mx-col-label${on ? " on" : ""}`}>
-                {shortGene(g.label)}
+                {g.label.length * 7 + 10 <= colW ? g.label : shortGene(g.label)}
                 {g.ref ? ` ${g.ref}` : ""}
               </text>
               <text x={r1(cx(i))} y={headY + 14} textAnchor="middle" className={`mx-pass${low ? " o" : ""}`}>
