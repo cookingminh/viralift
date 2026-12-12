@@ -57,6 +57,7 @@ from app.src.lifting.tblastn_lifter import process_one_query_record, translate_f
 from app.src.pipeline import PipelineConfig, run_pipeline_multi
 
 from validation.valkit.metrics import compare_predictions_to_truth, lifted_to_rows
+from validation.valkit.datasets import FROZEN_REGISTRY
 from validation.valkit.paths import CONFIG
 from validation.valkit.truth import parse_validation_truth_features, ref_codon_checkable_genes
 
@@ -153,7 +154,7 @@ def _cached_lift(cfg: PipelineConfig, seconds: Dict[str, float]):
 
 
 def run_multi_reference(ds: Dict, out_dir: Path, progress: bool = True,
-                        registry_path: Path = CONFIG / "virus_alias_registry.json") -> Dict:
+                        registry_path: Path = FROZEN_REGISTRY) -> Dict:
     t0 = time.time()
     out_dir.mkdir(parents=True, exist_ok=True)
     references = load_references([load_single_genbank(Path(p)) for p in ds["references"]], None, str(registry_path))

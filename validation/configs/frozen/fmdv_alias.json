@@ -1,0 +1,105 @@
+{
+  "virus": "FMDV",
+  "excluded_names": [
+    "polyprotein"
+  ],
+  "notes": "Variants added from 100-seq validation: peptide-suffix names, compound names with semicolons",
+  "canonical_names": {
+    "Lpro": [
+      "Lpro",
+      "leader protein",
+      "leader protease",
+      "leader",
+      "Lab",
+      "La",
+      "Lb",
+      "L",
+      "L-protease",
+      "L-protein",
+      "Lab peptide",
+      "Lab peptide; leader peptide",
+      "leader peptide"
+    ],
+    "VP4": [
+      "VP4",
+      "1A",
+      "capsid protein VP4",
+      "VP4 peptide"
+    ],
+    "VP2": [
+      "VP2",
+      "1B",
+      "capsid protein VP2",
+      "VP2 protein",
+      "VP2 peptide"
+    ],
+    "VP3": [
+      "VP3",
+      "1C",
+      "capsid protein VP3",
+      "VP3 peptide"
+    ],
+    "VP1": [
+      "VP1",
+      "1D",
+      "capsid protein VP1",
+      "viral protein 1",
+      "VP1 peptide"
+    ],
+    "2A": [
+      "2A",
+      "2A peptide"
+    ],
+    "2B": [
+      "2B",
+      "2B peptide"
+    ],
+    "2C": [
+      "2C",
+      "2C peptide"
+    ],
+    "3A": [
+      "3A",
+      "3A peptide"
+    ],
+    "3B": [
+      "3B",
+      "VPg",
+      "3B1-3B3",
+      "3B1/3B2/3B3",
+      "3B peptide",
+      "3B1/3B2/3B3 peptide",
+      "3B peptide; 3B1/3B2/3B3 peptide"
+    ],
+    "3Cpro": [
+      "3Cpro",
+      "3C",
+      "protease 3C",
+      "3C protease",
+      "3C peptide",
+      "3C peptide; pro peptide",
+      "pro peptide"
+    ],
+    "3Dpol": [
+      "3Dpol",
+      "3D",
+      "RNA dependent RNA polymerase",
+      "3D polymerase",
+      "pol peptide",
+      "3D peptide",
+      "pol peptide; 3D peptide"
+    ],
+    "3B1": [
+      "3B1",
+      "VPg1"
+    ],
+    "3B2": [
+      "3B2",
+      "VPg2"
+    ],
+    "3B3": [
+      "3B3",
+      "VPg3"
+    ]
+  }
+}

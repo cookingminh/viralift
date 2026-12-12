@@ -17,7 +17,7 @@ from app.src.io.genbank_parser import load_genbank_records
 from app.src.lifting.tblastn_lifter import lift_all_tblastn
 from app.src.pipeline import PipelineConfig, run_pipeline
 
-from validation.valkit.datasets import load_reference_bundle
+from validation.valkit.datasets import FROZEN_REGISTRY, load_reference_bundle
 from validation.valkit.metrics import compare_predictions_to_truth, lifted_to_rows
 from validation.valkit.paths import CONFIG
 from validation.valkit.report import attach_ref_lengths, summarize_comparison, summarize_overall, summarize_per_gene
@@ -25,7 +25,7 @@ from validation.valkit.truth import build_truth_presence, parse_validation_truth
 
 
 def run_lifting_accuracy(virus_label: str, ref_path: Path, query_path: Path, output_dir: Path,
-                         registry_path: Path = CONFIG / "virus_alias_registry.json",
+                         registry_path: Path = FROZEN_REGISTRY,
                          progress: bool = True, reverse_complement: bool = False):
     """One-call lifting-accuracy: run tblastn, build truth presence, per-gene + overall buckets.
 
@@ -52,7 +52,7 @@ def run_tblastn_against_truth(
     ref_path: Path,
     query_path: Path,
     output_dir: Path,
-    registry_path: Path = CONFIG / "virus_alias_registry.json",
+    registry_path: Path = FROZEN_REGISTRY,
     progress: bool = True,
     reverse_complement: bool = False,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
@@ -126,7 +126,7 @@ def run_production_pipeline_against_truth(
     ref_path: Path,
     query_path: Path,
     output_dir: Path,
-    registry_path: Path = CONFIG / "virus_alias_registry.json",
+    registry_path: Path = FROZEN_REGISTRY,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     bundle = load_reference_bundle(ref_path, registry_path)
     query_records = load_genbank_records(query_path)

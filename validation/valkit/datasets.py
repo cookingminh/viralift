@@ -17,8 +17,16 @@ from app.src.io.genbank_parser import load_single_genbank
 
 from validation.valkit.paths import CONFIG, CONFIGS, DATA, ROOT
 
+# Validation reads a frozen, committed copy of the alias configs instead of
+# app/config/*.json. The live configs are rewritten by the GUI at runtime, so
+# scoring against them makes published numbers drift: editing prrsv_alias.json
+# (dropping the generic ORF1ab aliases) moved 27 ORF1a/ORF1b genes into the
+# scored set and PRRSV accuracy from 99.75% to 99.03% with no code change.
+# The frozen registry points at validation/configs/frozen/*.json.
+FROZEN_REGISTRY = CONFIGS / "frozen" / "virus_alias_registry.json"
 
-def load_reference_bundle(ref_path: Path, registry_path: Path = CONFIG / "virus_alias_registry.json") -> Dict:
+
+def load_reference_bundle(ref_path: Path, registry_path: Path = FROZEN_REGISTRY) -> Dict:
     ref_record = load_single_genbank(ref_path)
     alias_config_path = detect_alias_config_for_record(ref_record, registry_path)
     if alias_config_path is not None and not alias_config_path.is_absolute():
