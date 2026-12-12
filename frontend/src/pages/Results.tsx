@@ -274,7 +274,15 @@ export function Results({
         </button>
       </div>
 
-      <section className="col" style={{ gap: 10 }}>
+      <section className="sec">
+        <div className="sec-head">
+          <h2 className="h2">
+            <span className="num">①</span> Records × genes
+          </h2>
+          <span className="s">
+            {fmt(records.length)} of {fmt(view.records.length)} records{focus ? ` · column ${focus} picked` : ""}
+          </span>
+        </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
           <div className="seg" role="group" aria-label="Show">
             {[
@@ -310,9 +318,6 @@ export function Results({
             {view.several && <option value="ref">Sort: by reference</option>}
           </select>
           <input className="inp sm" aria-label="Search record ID" placeholder="Search record ID" style={{ flex: "1 1 160px" }} value={search} onChange={(e) => setSearch(e.target.value)} />
-          <span className="s" style={{ marginLeft: "auto" }}>
-            {fmt(records.length)} of {fmt(view.records.length)} records{focus ? ` · column ${focus} picked` : ""}
-          </span>
         </div>
         <Matrix
           genes={view.genes}
@@ -331,8 +336,7 @@ export function Results({
       </section>
 
       {sel.record && (
-        <section className={`sec${view.records.find((r: any) => r.id === sel.record)?.review ? " o" : ""}`} style={{ paddingTop: 14 }}>
-          <RecordPanel
+        <RecordPanel
             run={run}
             recordId={sel.record}
             gene={sel.gene}
@@ -340,7 +344,6 @@ export function Results({
             nav={{ index, total: records.length, prev: () => stepRecord(-1), next: () => stepRecord(1) }}
             onChanged={() => load().catch(() => {})}
           />
-        </section>
       )}
 
       <footer className="foot">

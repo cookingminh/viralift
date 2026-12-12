@@ -12,7 +12,7 @@ const C = {
   org: "var(--signal)",
   orgText: "var(--signal-text)",
   paper: "var(--paper)",
-  wash: "var(--wash-2)",
+  wash: "var(--map-band)",
   orgWash: "var(--signal-wash)",
 };
 

@@ -85,44 +85,38 @@ export function RecordPanel({
   const choice = rec.choice;
 
   return (
-    <div className={`col${ready ? "" : " stale"}`} style={{ gap: 20 }} aria-busy={!ready}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-        <div className="col" style={{ gap: 2 }}>
-          <h2 className="h2 mono" style={{ fontSize: 22, fontWeight: 700 }}>
-            {recordId}
+    <div className="col" style={{ gap: 28 }} aria-busy={!ready}>
+      <section className={`sec${ready ? "" : " stale"}`}>
+        <div className="sec-head">
+          <h2 className="h2">
+            <span className="num">②</span> Record <span className="mono" style={{ fontSize: 17 }}>{recordId}</span>
           </h2>
-          <p className="s">
-            {fmt(rec.length)} bp · {rec.annotated ? "annotated record" : "no annotation"} · {rec.placed} of {rec.expected} genes placed
-            {review > 0 ? (
-              <>
-                {" · "}
-                <span className="o-text">{review} to review</span>
-              </>
-            ) : null}
-            {rec.reference.letter ? ` · reference ${rec.reference.letter} · ${rec.reference.label}` : ""}
-            {nav.total > 0 && nav.index >= 0 ? ` · row ${nav.index + 1} of ${fmt(nav.total)}` : ""}
-            {rec.description ? ` · ${rec.description}` : ""}
-          </p>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="btn sm" disabled={nav.total < 2} onClick={nav.prev} title="Previous record in the matrix (↑)">
+              ↑ Previous
+            </button>
+            <button className="btn sm" disabled={nav.total < 2} onClick={nav.next} title="Next record in the matrix (↓)">
+              ↓ Next
+            </button>
+          </div>
         </div>
-        <div style={{ display: "flex", gap: 6 }}>
-          <button className="btn sm" disabled={nav.total < 2} onClick={nav.prev} title="Previous record in the matrix (↑)">
-            ↑ Previous
-          </button>
-          <button className="btn sm" disabled={nav.total < 2} onClick={nav.next} title="Next record in the matrix (↓)">
-            ↓ Next
-          </button>
-        </div>
-      </header>
-      {rec.error && (
-        <Banner tone="e">
-          <b>This record failed:</b> {rec.error}
-        </Banner>
-      )}
-      <section className="sec">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-          <h3 className="h3">Genome map</h3>
-          <span className="s">Click a gene to open it below · drag to pan · Ctrl + scroll to zoom</span>
-        </div>
+        <p className="s">
+          {fmt(rec.length)} bp · {rec.annotated ? "annotated record" : "no annotation"} · {rec.placed} of {rec.expected} genes placed
+          {review > 0 ? (
+            <>
+              {" · "}
+              <span className="o-text">{review} to review</span>
+            </>
+          ) : null}
+          {rec.reference.letter ? ` · reference ${rec.reference.letter} · ${rec.reference.label}` : ""}
+          {nav.total > 0 && nav.index >= 0 ? ` · row ${nav.index + 1} of ${fmt(nav.total)}` : ""}
+          {rec.description ? ` · ${rec.description}` : ""}
+        </p>
+        {rec.error && (
+          <Banner tone="e">
+            <b>This record failed:</b> {rec.error}
+          </Banner>
+        )}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
           <Seg
             label="Coordinates"
@@ -198,15 +192,21 @@ export function RecordPanel({
           <span>Lanes are reading frames +1, +2, +3</span>
         </div>
         <div className="s">
-          Ribbons join each reference gene to where it landed. Click a gene, a ribbon or a row below to open it.{rec.placement.flipped ? " This record is the reverse complement of the reference; aligned view draws it mirrored." : ""}
+          Ribbons join each reference gene to where it landed. Click a gene, a ribbon or a row below to open it · drag to pan · Ctrl + scroll to zoom.{rec.placement.flipped ? " This record is the reverse complement of the reference; aligned view draws it mirrored." : ""}
         </div>
       </section>
 
       {d && (
-        <div className={`row${stale ? " stale" : ""}`} style={{ gap: "40px 48px" }}>
-          <section className={`sec${d.mark === "l" || d.mark === "n" ? " o" : ""}`} style={{ flex: "1 1 460px" }}>
+        <section className={`sec${d.mark === "l" || d.mark === "n" ? " o" : ""}${stale ? " stale" : ""}`}>
+          <div className="sec-head">
+            <h2 className="h2">
+              <span className="num">③</span> Gene <span style={{ fontWeight: 800 }}>{d.label}</span>
+            </h2>
+            <span className="s">← → other genes of this record</span>
+          </div>
+          <div className="row" style={{ gap: "28px 48px" }}>
+          <section className="sec" style={{ flex: "1 1 460px" }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <h2 className="h2">{d.label}</h2>
               <span className={`pill ${d.mark === "l" || d.mark === "n" ? "o" : d.mark === "x" || d.mark === "q" ? "g" : ""}`} title={STATUS_HELP[d.status]}>
                 {statusLabel(d.status, d.mark)}
               </span>
@@ -355,13 +355,16 @@ export function RecordPanel({
               <p className="s">No sequence for this gene on the record.</p>
             )}
           </section>
-        </div>
+          </div>
+        </section>
       )}
 
       {choice && <WhyReference choice={choice} recordId={recordId} />}
 
       <section className="sec">
-        <h2 className="h3">All genes on this record</h2>
+        <div className="sec-head">
+          <h2 className="h2">All genes on this record</h2>
+        </div>
         <div style={{ overflowX: "auto" }}>
           <table className="mx tl">
             <thead>

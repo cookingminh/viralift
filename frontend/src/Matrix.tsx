@@ -157,7 +157,7 @@ export function Matrix(props: {
         <text x={0} y={refTop + 18} className="mx-sub">
           {props.refId}
         </text>
-        {fi >= 0 && <rect x={r1(x0 + fi * colW + 1)} y={headY - 15} width={r1(colW - 2)} height={headH - headY + 15} fill="var(--wash)" />}
+        {fi >= 0 && <rect x={r1(x0 + fi * colW + 1)} y={headY - 15} width={r1(colW - 2)} height={headH - headY + 15} className="col-band-fill" />}
         {placed.map((p) => {
           const g = p.item;
           const i = colIndex[g.name];
@@ -214,7 +214,7 @@ export function Matrix(props: {
             <line x1="0" y1="0" x2="0" y2="5" stroke="var(--ink)" strokeWidth="1.4" opacity=".35" />
           </pattern>
         </defs>
-        {fi >= 0 && <rect x={r1(x0 + fi * colW + 1)} y={0} width={r1(colW - 2)} height={bodyH} fill="var(--wash)" />}
+        {fi >= 0 && <rect x={r1(x0 + fi * colW + 1)} y={0} width={r1(colW - 2)} height={bodyH} className="col-band-fill" />}
         {records.slice(from, to).map((r, k) => {
           const ri = from + k;
           const y = 3 + ri * ROW_H;
