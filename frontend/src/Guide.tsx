@@ -8,6 +8,8 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
       "Add the genomes to standardise (query) and one well-annotated reference. A saved reference for the detected virus is picked for you.",
       "Several references help when the query spans lineages one reference does not represent: each record is processed against the reference it is closest to.",
       "Thresholds apply to tblastn and to the annotation check. The defaults are permissive for divergent viral genomes.",
+      "How a run works: every record is placed against the reference’s genes, copied from its own annotation or found with tblastn. Names the alias config does not know are shown to you once; everything else is renamed silently. Then you review the few calls that look off and export a gene as FASTA.",
+      "Files: the reference is one GenBank record with CDS or mat_peptide features; the query is one or more GenBank records, annotation optional (.gb, .gbk). Saved references and alias configs live in your ViraLift data folder.",
     ],
   },
   virus: {
