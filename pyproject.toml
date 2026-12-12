@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "viralift"
-version = "0.3.0"
+version = "0.4.0"
 description = "Reference-guided viral CDS annotation transfer and gene-name standardization using tblastn."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,8 +20,15 @@ ui = [
     "streamlit>=1.58,<2",
     "pandas>=2.0,<3",
 ]
+# The web app (python -m web): FastAPI backend + the built React UI in frontend/dist.
+web = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "python-multipart>=0.0.9",
+]
 dev = [
     "pytest>=7.4",
+    "httpx>=0.27",
 ]
 # Validation suite (validation/). pysam is required by
 # app/src/alignment/sam_lifter.py for the minimap2 engine benchmark
@@ -47,8 +54,8 @@ gbcrawler = "gbcrawler.__main__:main"
 # Tests, validation workspaces, and runtime outputs are excluded.
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["app*", "ui*", "gbcrawler*"]
-exclude = ["app.src.tests*", "validation*", "output*"]
+include = ["app*", "ui*", "gbcrawler*", "web*"]
+exclude = ["app.src.tests*", "web.tests*", "validation*", "output*"]
 
 # Ship the alias config JSON so the CLI works after `pip install` outside the repo.
 [tool.setuptools.package-data]
@@ -58,5 +65,5 @@ app = ["config/*.json"]
 # Put the repo root on sys.path so `from app.src...` imports resolve when
 # running `pytest` directly (without exporting PYTHONPATH).
 pythonpath = ["."]
-testpaths = ["app/src/tests"]
+testpaths = ["app/src/tests", "web/tests"]
 python_files = ["test_*.py"]

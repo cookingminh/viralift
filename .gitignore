@@ -58,3 +58,15 @@ repro_strand_bug.py
 
 # Remembered export choices (FASTA sequence names); runtime state like references/
 app/config/export_settings.json
+
+# Web UI (frontend/): dependencies and the build. `npm run build` writes dist/,
+# which `python -m web` serves; release builds produce it in CI.
+frontend/node_modules/
+frontend/dist/
+
+# Desktop app (desktop/): CLI dependencies, the frozen backend and bundled
+# BLAST+ (desktop/build), and Rust's build output.
+desktop/node_modules/
+desktop/build/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
