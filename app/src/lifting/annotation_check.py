@@ -95,7 +95,9 @@ def _align(protein: str, target: str) -> Optional[ProteinMatch]:
     )
 
 
-@lru_cache(maxsize=1024)
+# Large enough for a whole run (records × genes, × references), so running
+# again with other thresholds reuses every alignment.
+@lru_cache(maxsize=32768)
 def match_reference(sequence: str, target: str) -> Optional[ProteinMatch]:
     """Align the annotated nucleotide sequence to the reference protein.
 

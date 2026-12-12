@@ -42,7 +42,6 @@ export function Running({ run, onState, go }: { run: RunState; onState: (s: RunS
       <header className="col" style={{ gap: 10 }}>
         <div className="kick">Step 3 of 3 · Running</div>
         <h1 className="h1">Running annotation</h1>
-        <p className="lead">Each query record is routed independently. Records that fail are logged and listed in the results.</p>
       </header>
       {error && (
         <Banner tone="e">
@@ -58,6 +57,8 @@ export function Running({ run, onState, go }: { run: RunState; onState: (s: RunS
             / {total ? fmt(total) : "…"} records
           </span>
           <span className="s" style={{ marginLeft: "auto" }}>
+            {x.workers > 1 ? `${x.workers} records at a time` : ""}
+            {x.workers > 1 && eta ? " · " : ""}
             {eta}
           </span>
         </div>
