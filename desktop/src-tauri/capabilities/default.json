@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The splash page only: the app itself is served by the local backend and needs no Tauri API.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,353 @@
+"""Alias manager and Data crawler for the web UI (ui/alias_manager_page.py,
+ui/data_crawler_page.py, without Streamlit)."""
+from __future__ import annotations
+
+import copy
+import csv
+import re
+import shutil
+from datetime import date
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from app.src.alias.alias_manager import (
+    list_registry_entries,
+    load_alias_config,
+    load_registry,
+    remove_registry_entry,
+    resolve_config_path,
+    save_registry,
+    save_validated_alias_config,
+    update_registry_entry,
+)
+from app.src.alias.alias_registry import get_alias_config_path_from_entry
+from app.src.alias.gene_alias import canonical_entry_aliases, get_excluded_names, normalize_text
+from app.src.io.genbank_parser import load_single_genbank
+from app.src.features.ref_loader import prepare_reference_features
+from app.src.paths import CONFIG_DIR, OUTPUT_DIR, REGISTRY_PATH, REPO_ROOT
+from gbcrawler import fetch as fetch_mod
+from gbcrawler import split as split_mod
+from ui.reference_library import (
+    list_references,
+    reference_file,
+    references_for,
+    remove_reference,
+    rename_virus,
+    save_reference,
+    set_default,
+)
+from web.core import StepError, reference_genes
+
+CRAWL_DIR = OUTPUT_DIR / "gbcrawler"
+LEDGER = OUTPUT_DIR / "gbcrawler_ledger.txt"
+
+
+# ── alias manager ────────────────────────────────────────────────────────
+
+def _entry(virus: str) -> Dict:
+    entry = next((e for e in list_registry_entries(REGISTRY_PATH) if e.get("virus_name") == virus), None)
+    if entry is None:
+        raise StepError(f"{virus} is not in the registry.")
+    return entry
+
+
+def _config_path(entry: Dict) -> Path:
+    return get_alias_config_path_from_entry(entry, REGISTRY_PATH) or REGISTRY_PATH.parent / Path(entry.get("alias_config", "")).name
+
+
+def _aliases(entry) -> List[str]:
+    return list(entry.get("aliases", [])) if isinstance(entry, dict) else list(entry or [])
+
+
+def _set_aliases(cfg: Dict, canonical: str, aliases: List[str]) -> None:
+    current = cfg["canonical_names"].get(canonical)
+    if isinstance(current, dict):
+        current["aliases"] = aliases
+    else:
+        cfg["canonical_names"][canonical] = aliases
+
+
+def viruses() -> List[Dict[str, Any]]:
+    out = []
+    saved = list_references()
+    for entry in list_registry_entries(REGISTRY_PATH):
+        path = _config_path(entry)
+        try:
+            cfg = load_alias_config(path)
+            canonicals = len(cfg.get("canonical_names", {}))
+        except Exception:
+            canonicals = 0
+        out.append({
+            "virus": entry.get("virus_name"),
+            "config": path.name,
+            "canonicals": canonicals,
+            "references": len(references_for(entry.get("virus_name"), saved)),
+        })
+    return out
+
+
+def virus_detail(virus: str) -> Dict[str, Any]:
+    entry = _entry(virus)
+    path = _config_path(entry)
+    cfg = load_alias_config(path) if path.exists() else {"canonical_names": {}, "excluded_names": []}
+    canonicals = []
+    for name, value in cfg.get("canonical_names", {}).items():
+        canonicals.append({
+            "name": name,
+            "aliases": canonical_entry_aliases(name, value),
+            "parent": value.get("parent") if isinstance(value, dict) else None,
+        })
+    refs = references_for(virus, list_references())
+    return {
+        "virus": virus,
+        "config": path.name,
+        "path": str(path),
+        "exists": path.exists(),
+        "keywords": entry.get("keywords", []),
+        "canonicals": canonicals,
+        "excluded": get_excluded_names(cfg),
+        "references": refs,
+        "counts": {
+            "canonical": len(canonicals),
+            "aliases": sum(len(c["aliases"]) for c in canonicals),
+            "references": len(refs),
+            "excluded": len(get_excluded_names(cfg)),
+            "keywords": len(entry.get("keywords", [])),
+        },
+        "notes": cfg.get("notes"),
+    }
+
+
+def edit_virus(virus: str, op: str, body: Dict[str, Any]) -> str:
+    """One edit to a virus's alias config or registry entry. Returns a confirmation."""
+    entry = _entry(virus)
+    path = _config_path(entry)
+    cfg = load_alias_config(path)
+    cfg.setdefault("canonical_names", {})
+    names = [n.strip() for n in body.get("names", []) if str(n).strip()]
+
+    if op == "add_canonical":
+        canonical = (body.get("canonical") or "").strip()
+        if not canonical:
+            raise StepError("Type a canonical name first.")
+        existing = next((n for n in cfg["canonical_names"] if normalize_text(n) == normalize_text(canonical)), None)
+        target = existing or canonical
+        cfg["canonical_names"].setdefault(target, [])
+        aliases = _aliases(cfg["canonical_names"][target])
+        norms = {normalize_text(a) for a in aliases}
+        for alias in names:
+            if normalize_text(alias) not in norms:
+                aliases.append(alias)
+                norms.add(normalize_text(alias))
+        _set_aliases(cfg, target, aliases)
+        save_validated_alias_config(path, cfg)
+        return f"{'Updated' if existing else 'Added'} canonical {target}."
+    if op == "add_aliases":
+        canonical = body.get("canonical")
+        if canonical not in cfg["canonical_names"]:
+            raise StepError(f"No canonical {canonical}.")
+        aliases = _aliases(cfg["canonical_names"][canonical])
+        norms = {normalize_text(a) for a in aliases}
+        added = [a for a in names if normalize_text(a) not in norms]
+        for alias in added:
+            aliases.append(alias)
+            norms.add(normalize_text(alias))
+        if not added:
+            raise StepError("No new alias to add.")
+        _set_aliases(cfg, canonical, aliases)
+        save_validated_alias_config(path, cfg)
+        return f"Added {len(added)} alias(es) to {canonical}."
+    if op == "remove_aliases":
+        canonical = body.get("canonical")
+        drop = {normalize_text(a) for a in names}
+        _set_aliases(cfg, canonical, [a for a in _aliases(cfg["canonical_names"].get(canonical)) if normalize_text(a) not in drop])
+        save_validated_alias_config(path, cfg)
+        return f"Removed {len(names)} alias(es) from {canonical}."
+    if op == "delete_canonical":
+        canonical = body.get("canonical")
+        cfg["canonical_names"].pop(canonical, None)
+        save_validated_alias_config(path, cfg)
+        return f"Deleted canonical {canonical} · backup written."
+    if op == "add_excluded":
+        existing = get_excluded_names(cfg)
+        norms = {normalize_text(n) for n in existing}
+        added = [n for n in names if normalize_text(n) not in norms]
+        if not added:
+            raise StepError("No new excluded name to add.")
+        cfg["excluded_names"] = sorted(existing + added, key=normalize_text)
+        cfg.pop("ignored_names", None)
+        cfg.pop("ambiguous_names", None)
+        save_validated_alias_config(path, cfg)
+        return f"Added {len(added)} excluded name(s)."
+    if op == "remove_excluded":
+        drop = {normalize_text(n) for n in names}
+        cfg["excluded_names"] = [n for n in get_excluded_names(cfg) if normalize_text(n) not in drop]
+        cfg.pop("ignored_names", None)
+        cfg.pop("ambiguous_names", None)
+        save_validated_alias_config(path, cfg)
+        return f"Removed {len(names)} excluded name(s)."
+    if op == "add_keywords":
+        keywords = list(entry.get("keywords", []))
+        norms = {normalize_text(k) for k in keywords}
+        added = [k for k in names if normalize_text(k) not in norms]
+        if not added:
+            raise StepError("No new keyword to add.")
+        update_registry_entry(REGISTRY_PATH, entry["alias_config"], entry["virus_name"], keywords + added)
+        return f"Added {len(added)} keyword(s)."
+    if op == "remove_keywords":
+        drop = {normalize_text(k) for k in names}
+        update_registry_entry(REGISTRY_PATH, entry["alias_config"], entry["virus_name"],
+                              [k for k in entry.get("keywords", []) if normalize_text(k) not in drop])
+        return f"Removed {len(names)} keyword(s)."
+    if op == "rename":
+        new = (body.get("name") or "").strip()
+        if not new:
+            raise StepError("Type a virus name first.")
+        if new != virus and any(e.get("virus_name") == new for e in list_registry_entries(REGISTRY_PATH)):
+            raise StepError(f"{new} is already registered.")
+        update_registry_entry(REGISTRY_PATH, entry["alias_config"], new, entry.get("keywords", []))
+        rename_virus(virus, new)
+        return f"Renamed {virus} to {new}."
+    if op == "delete":
+        # remove_registry_entry resolves the config against `root`: the repo for a
+        # legacy "app/config/x.json" entry, the registry's folder for a bare name.
+        root = REPO_ROOT if len(Path(entry["alias_config"]).parts) > 1 else REGISTRY_PATH.parent
+        remove_registry_entry(REGISTRY_PATH, entry["alias_config"], root=root,
+                              archive_alias_config=bool(body.get("archive")))
+        return f"{virus} deleted · backup written."
+    if op == "make_default":
+        set_default(body.get("ref_id"))
+        return f"{body.get('ref_id')} is now the default reference for {virus}."
+    if op == "remove_reference":
+        remove_reference(body.get("ref_id"))
+        return f"Removed reference {body.get('ref_id')}."
+    raise StepError(f"Unknown edit {op}.")
+
+
+def add_reference(virus: str, upload_path: Path) -> str:
+    entry = _entry(virus)
+    record = load_single_genbank(upload_path)
+    features, feature_type, _, _, _ = prepare_reference_features(
+        ref_record=record, alias_config_arg=str(_config_path(entry)), alias_registry_arg=str(REGISTRY_PATH),
+    )
+    if not features:
+        raise StepError(f"{record.id} has no CDS or mat_peptide features.")
+    save_reference(upload_path, record, virus, feature_type, len(features))
+    return f"Saved {record.id} as a {virus} reference."
+
+
+def reference_path(ref_id: str) -> Path:
+    entry = next((e for e in list_references() if e["id"] == ref_id), None)
+    if entry is None:
+        raise StepError(f"No saved reference {ref_id}.")
+    return reference_file(entry)
+
+
+def raw_config(virus: str) -> Path:
+    return _config_path(_entry(virus))
+
+
+# ── data crawler ─────────────────────────────────────────────────────────
+
+def crawler_viruses() -> List[Dict[str, str]]:
+    out = []
+    for entry in list_registry_entries(REGISTRY_PATH):
+        keywords = entry.get("keywords", [])
+        organism = next((k for k in keywords if " " in k), keywords[0] if keywords else entry.get("virus_name"))
+        out.append({"virus": entry.get("virus_name"), "organism": organism})
+    return out
+
+
+def build_query(body: Dict[str, Any]) -> str:
+    """The NCBI query from the form (ui/data_crawler_page.build_ncbi_query)."""
+    if body.get("manual"):
+        return str(body["manual"]).strip()
+    parts = []
+    organism = (body.get("organism") or "").strip()
+    if organism:
+        parts.append(f'"{organism}"[Organism]')
+    kind = body.get("dataset", "complete")
+    if kind == "complete":
+        parts.append("complete genome[Title]")
+    elif kind == "fragments":
+        parts.append("NOT complete genome[Title]")
+    if body.get("use_length"):
+        parts.append(f'("{int(body.get("min_length") or 0)}"[SLEN] : "{int(body.get("max_length") or 0)}"[SLEN])')
+    if body.get("use_dates"):
+        parts.append(f'("{body.get("date_from")}"[PDAT] : "{body.get("date_to")}"[PDAT])')
+    region = (body.get("country") or "").strip()
+    if region:
+        parts.append(f'"{region}"[All Fields]')
+    extra = (body.get("extra") or "").strip()
+    if extra:
+        parts.append(extra)
+    return " AND ".join(parts)
+
+
+def _accessions(raw: str) -> List[str]:
+    return list(dict.fromkeys(a for a in re.split(r"[\s,;]+", raw or "") if a))
+
+
+def count(body: Dict[str, Any]) -> Dict[str, Any]:
+    email = (body.get("email") or "").strip()
+    if not email:
+        raise StepError("NCBI asks for an email address before any request.")
+    fetch_mod.configure(email, body.get("api_key") or None)
+    query = build_query(body)
+    total = fetch_mod.count_query(query, api_key=body.get("api_key") or None)
+    return {"query": query, "count": total, "ledger": len(split_mod.load_ledger(LEDGER))}
+
+
+def crawl(body: Dict[str, Any], report: Callable) -> Dict[str, Any]:
+    email = (body.get("email") or "").strip()
+    if not email:
+        raise StepError("NCBI asks for an email address before any request.")
+    api_key = body.get("api_key") or None
+    fetch_mod.configure(email, api_key)
+    stamp = date.today().strftime("%Y%m%d")
+    out = CRAWL_DIR / f"{stamp}_{(body.get('virus') or 'crawl').replace(' ', '_')}"
+    index = 2
+    while out.exists():
+        out = CRAWL_DIR / f"{stamp}_{(body.get('virus') or 'crawl').replace(' ', '_')}_{index}"
+        index += 1
+    out.mkdir(parents=True)
+    raw_path = out / "raw_combined.gb"
+    report(0, 0, "Downloading from NCBI…")
+    with open(raw_path, "w", encoding="utf-8") as handle:
+        if body.get("by") == "accessions":
+            fetched = fetch_mod.fetch_from_accessions(_accessions(body.get("accessions", "")), handle, api_key=api_key, quiet=True)
+        else:
+            fetched = fetch_mod.fetch_from_query(build_query(body), handle, retmax=int(body.get("max_records") or 1000),
+                                                 api_key=api_key, quiet=True)
+    report(1, 2, f"Downloaded {fetched} records · splitting by virus…")
+    seen = split_mod.load_ledger(LEDGER) if body.get("use_ledger", True) else None
+    summary = split_mod.split_genbank(raw_path, split_mod.load_registry(REGISTRY_PATH), out, seen=seen)
+    if body.get("use_ledger", True):
+        split_mod.append_ledger(LEDGER, summary["new_accessions"])
+    report(2, 2, "Done")
+    return crawl_summary(out, summary)
+
+
+def crawl_summary(out: Path, summary: Dict[str, Any]) -> Dict[str, Any]:
+    files = []
+    for key, n in sorted(summary.get("counts", {}).items()):
+        path = Path(summary["files"][key])
+        files.append({"key": key, "label": "Unmatched records" if key == split_mod.UNMATCHED else key,
+                      "file": path.name, "path": str(path), "records": n})
+    return {
+        "folder": str(out),
+        "total": summary.get("total"), "new": summary.get("new"),
+        "dup_in_batch": summary.get("dup_in_batch"), "dup_in_ledger": summary.get("dup_in_ledger"),
+        "files": files,
+        "manifest": str(summary.get("manifest")) if summary.get("manifest") else None,
+    }
+
+
+def crawl_file(path: str) -> Path:
+    """A file under the crawler folder (never anywhere else)."""
+    target = Path(path).resolve()
+    if CRAWL_DIR.resolve() not in target.parents:
+        raise StepError("That file is not a crawler output.")
+    if not target.is_file():
+        raise StepError("That file no longer exists.")
+    return target

@@ -31,7 +31,10 @@ from typing import Dict, List, Optional
 
 # ── configuration ────────────────────────────────────────────────────────────
 
-LOG_DIR  = Path(__file__).parents[4] / "logs"   # repo_root/logs/
+# repo_root/logs/, or <data>/logs with VIRALIFT_DATA_DIR (app/src/paths.py).
+# (Was parents[4], one level above the repo: in Docker that is /logs, outside
+# the ./logs volume, so run logs were lost on every rebuild.)
+from app.src.paths import LOG_DIR  # noqa: E402
 LOG_FILE = LOG_DIR / "viralift.log"
 
 _MAX_BYTES  = 5 * 1024 * 1024   # 5 MB per file

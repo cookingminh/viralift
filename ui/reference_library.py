@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, TextIO, Tuple
 from Bio import BiopythonParserWarning, SeqIO
 from Bio.SeqRecord import SeqRecord
 from app.src.alias.alias_registry import find_registry_entry_for_record, load_alias_registry
-from ui.state import CONFIG_DIR
+from app.src.paths import CONFIG_DIR
 
 
 REFERENCE_DIR = CONFIG_DIR / "references"

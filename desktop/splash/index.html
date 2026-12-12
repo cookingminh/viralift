@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ViraLift</title>
+<style>
+  :root { --paper:#fff; --ink:#111; --grey:#6b6b6b; --hair:#ededed; --signal:#e5480b; --error:#b00020; }
+  @media (prefers-color-scheme: dark) { :root { --paper:#0e0e0e; --ink:#f2f2f2; --grey:#a8a8a8; --hair:#262626; --signal:#ff6a2b; --error:#ff5c6c; } }
+  html, body { margin:0; height:100%; background:var(--paper); color:var(--ink);
+    font:15px/1.5 Inter, -apple-system, "Segoe UI", system-ui, sans-serif; }
+  main { height:100%; display:flex; flex-direction:column; justify-content:center; padding:0 12vw; gap:20px; }
+  .kick { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--grey); }
+  h1 { margin:0; font-weight:800; font-size:64px; line-height:1; letter-spacing:-.04em; }
+  .bar { height:6px; background:var(--hair); position:relative; overflow:hidden; max-width:520px; }
+  .bar b { position:absolute; top:0; bottom:0; width:30%; background:var(--ink); animation:go 1.2s ease-in-out infinite; }
+  @keyframes go { from { left:-30%; } to { left:100%; } }
+  .err { display:none; border-top:2px solid var(--error); padding-top:10px; max-width:640px; }
+  .err b { color:var(--error); }
+  code { font:13px ui-monospace, "JetBrains Mono", monospace; word-break:break-all; }
+  .s { font-size:13px; color:var(--grey); }
+  .mark { width:40px; height:6px; background:var(--signal); }
+</style>
+</head>
+<body>
+<main>
+  <div class="kick">ViraLift</div>
+  <h1>Starting…</h1>
+  <div class="bar" id="bar"><b></b></div>
+  <p class="s" id="hint">Loading the engine and your alias configs. This takes a few seconds the first time.</p>
+  <div class="err" id="err">
+    <p><b>ViraLift could not start.</b> <span id="msg"></span></p>
+    <p class="s">Details are in <code id="log"></code>. Quit and open ViraLift again; if it keeps failing, send that file to the ViraLift team.</p>
+  </div>
+  <div class="mark" aria-hidden="true"></div>
+</main>
+<script>
+  window.viraliftError = function (e) {
+    document.getElementById("bar").style.display = "none";
+    document.getElementById("hint").style.display = "none";
+    document.querySelector("h1").textContent = "Something went wrong";
+    document.getElementById("msg").textContent = e.message;
+    document.getElementById("log").textContent = e.log;
+    document.getElementById("err").style.display = "block";
+  };
+</script>
+</body>
+</html>
