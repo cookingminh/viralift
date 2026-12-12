@@ -1,0 +1,890 @@
+"""Running a run, and everything the Results and Export screens show.
+
+Mirrors ui/stages/running.py and ui/stages/results.py: the same pipeline
+calls, the same record health, annotation-check choices, manual tblastn
+lifts, FASTA filters and left-out reasons, without Streamlit.
+"""
+from __future__ import annotations
+
+import csv
+import dataclasses
+import io
+import time
+from collections import Counter, deque
+from statistics import median
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from app.src.features.annotation_strategy import get_strategy, reference_levels
+from app.src.features.multi_ref import FAR_IDENTITY_PCT, letter, summarize_choices, tag
+from app.src.io.result_writer import summarize_counts
+from app.src.lifting.base import PASS_STATUSES, STATUS_META, LiftedFeature
+from app.src.lifting.gene_presence import NOT_IN_SEQUENCE, missing_genes_outside_record, nothing_located
+from app.src.lifting.tblastn_lifter import process_one_query_record
+from app.src.pipeline import PipelineConfig, run_pipeline, run_pipeline_multi
+from Bio.Seq import Seq
+from ui.fasta_names import FIELDS, PRESETS, build_header, load_settings, make_unique, record_metadata, save_settings, valid_settings
+from web.core import Run, effective_lookup, log_complete, log_start, next_run_number, remember_references
+
+Results = List[Tuple[str, List[LiftedFeature]]]
+
+REVIEW_STATUSES = {s for s, m in STATUS_META.items() if m.get("category") == "review"}
+ADJUSTED = {"ok_rescued", "ok_extrapolated", "ok_no_start_codon", "ok_gap_filled"}
+FAILED = {"no_hit", "translation_fail"}
+NOT_COMPARABLE = {"not_in_reference", "excluded_name"}
+MANUALLY_APPROVABLE = {"invalid_boundaries", "low_coverage", "low_identity", "low_coverage_and_identity", "overlong_annotation"}
+HEALTH_ORDER = ("failed", "needs_review", "no_genes", "partial", "passed", "empty")
+
+
+# ── marks ─────────────────────────────────────────────────────────────────
+
+def mark(lf: LiftedFeature) -> str:
+    """The design system's six marks: d t r l n q x (see C00 · Status marks)."""
+    status = lf.status
+    if status == NOT_IN_SEQUENCE:
+        return "x"
+    if status in NOT_COMPARABLE:
+        return "q"
+    if status in FAILED:
+        return "n"
+    if status in REVIEW_STATUSES:
+        return "l"
+    if status in ADJUSTED:
+        return "r"
+    return "t" if lf.method == "tblastn" else "d"
+
+
+def record_placement(features: Sequence[LiftedFeature], ref_strands: Dict[str, str], length: int) -> Tuple[int, bool]:
+    """(offset, flipped) lining a record up with its reference (ui/genome_map.py)."""
+    placed = [
+        lf for lf in features
+        if lf.query_start is not None and lf.query_end is not None and lf.ref_start is not None
+        and lf.ref_end is not None and lf.status in PASS_STATUSES
+    ]
+    if not placed:
+        return 0, False
+    same = sum(lf.query_end - lf.query_start + 1 for lf in placed if lf.strand == ref_strands.get(lf.name, "+"))
+    opposite = sum(lf.query_end - lf.query_start + 1 for lf in placed if lf.strand != ref_strands.get(lf.name, "+"))
+    flipped = opposite > same
+    starts = [(length - lf.query_end + 1) if flipped else lf.query_start for lf in placed]
+    offset = median(lf.ref_start - start for lf, start in zip(placed, starts))
+    return int(round(offset)), flipped
+
+
+# ── running ───────────────────────────────────────────────────────────────
+
+def run_config(run: Run) -> PipelineConfig:
+    o = run.options
+    return PipelineConfig(
+        min_coverage=o["min_coverage"], min_identity=o["min_identity"], evalue=o["evalue"],
+        rescue_window=o["rescue_window"], catch_record_errors=True,
+        lift_missing=o["lift_missing"], check_annotations=o["check_annotations"],
+    )
+
+
+def execute(run: Run, report: Callable) -> Dict:
+    """Run the pipeline record by record, so the screen can show each one as it
+    finishes. Each call is the real run_pipeline / run_pipeline_multi."""
+    remember_references(run)
+    log_start(run)
+    cfg = run_config(run)
+    lookup = effective_lookup(run)
+    records = run.query_records
+    total = len(records)
+    expected = len(run.run_features())
+    all_results: Results = []
+    choices: Dict[str, Any] = {}
+    ref_errors: List[Dict] = []
+    errors: List[Dict] = []
+    counts = {"direct": 0, "lifted": 0, "failed": 0}
+    latest: deque = deque(maxlen=6)
+    started = time.time()
+    main_label = run.references[0].label if run.several else run.ref_record.id
+    strands = {f["name"]: f.get("strand") or "+" for f in run.ref_features}
+
+    for index, record in enumerate(records):
+        try:
+            strategy, _ = get_strategy(record, lookup, allowed_types=reference_levels(run.ref_feature_type))
+        except Exception:
+            strategy = "tblastn"
+        route = "annotated → direct" if strategy == "direct" else (
+            "no annotation → tblastn against " + ("every reference" if run.several else main_label))
+        elapsed = time.time() - started
+        eta = (elapsed / index) * (total - index) if index else None
+        report(index, total, f"{record.id} · {route}", **counts, latest=list(latest), eta=eta)
+        t0 = time.time()
+        if run.several:
+            result = run_pipeline_multi(run.references, [record], lookup, cfg)
+            choices.update(result.reference_choices)
+            ref_errors.extend(result.reference_errors)
+        else:
+            result = run_pipeline(run.ref_record, [record], run.ref_features, run.ref_feature_type, lookup, cfg)
+        features = result.all_results[0][1] if result.all_results else []
+        all_results.append((record.id, features))
+        errors.extend(result.errors)
+        failed = bool(result.errors)
+        counts["failed"] += failed
+        if not failed:
+            counts["direct"] += result.direct_count
+            counts["lifted"] += result.lifted_count
+        route_name = "failed" if failed else ("tblastn" if result.lifted_count else (
+            "direct + check" if result.annotations_checked else "direct"))
+        placed = sum(1 for f in features if f.status in PASS_STATUSES and f.query_start is not None and f.ref_start is not None)
+        review = sum(1 for f in features if f.status in REVIEW_STATUSES)
+        outside = missing_genes_outside_record(features, len(record.seq), strands) if not run.several else []
+        latest.appendleft({
+            "id": record.id, "route": route_name, "placed": placed, "expected": expected,
+            "review": review, "partial": bool(outside), "time": round(time.time() - t0, 2),
+            "error": result.errors[0]["error"] if failed else None,
+        })
+
+    summary = summarize_counts(all_results)
+    log_complete(run, summary)
+    with run.lock:
+        run.all_results = all_results
+        run.reference_choices = choices
+        run.reference_errors = ref_errors
+        run.errors = errors
+        run.choices, run.manual_lifts = {}, {}
+        run.approved, run.excluded = set(), set()
+        run.choice_version += 1
+        run.views_cache = None
+        run.run_number = next_run_number()
+        run.stage = "results"
+    report(total, total, "done", **counts, latest=list(latest), eta=0)
+    return {"records": total, **counts}
+
+
+# ── views of a finished run ──────────────────────────────────────────────
+
+def _letters(run: Run) -> Dict[str, str]:
+    return {r.label: letter(i) for i, r in enumerate(run.references)} if run.several else {}
+
+
+def record_reference(run: Run, record_id: str):
+    if not run.several:
+        return None
+    choice = run.reference_choices.get(record_id)
+    label = choice.chosen if choice is not None else None
+    return next((r for r in run.references if r.label == label), run.references[0])
+
+
+def own_rows(run: Run, record_id: str, features: List[LiftedFeature]) -> List[int]:
+    own = record_reference(run, record_id)
+    if own is None:
+        return list(range(len(features)))
+    return [i for i, f in enumerate(features) if f.reference in (None, own.label)]
+
+
+def own_strands(run: Run, record_id: str) -> Dict[str, str]:
+    own = record_reference(run, record_id)
+    features = own.features if own is not None else run.ref_features
+    return {f["name"]: f.get("strand") or "+" for f in features}
+
+
+def views(run: Run) -> Tuple[Results, Results]:
+    """(chosen, display): rows with the user's choices, and the same rows with
+    no_hit genes outside a partial record shown as not_in_sequence."""
+    cached = run.views_cache
+    if cached and cached[0] is run.all_results and cached[1] == run.choice_version:
+        return cached[2], cached[3]
+    chosen = [
+        (rid, [run.choices.get((rid, f.name), f) if f.ref_start is not None else f for f in features])
+        for rid, features in run.all_results
+    ] if run.choices else run.all_results
+    display = []
+    for rid, features in chosen:
+        record = run.record(rid)
+        length = len(record.seq) if record is not None else 0
+        if run.several:
+            own = own_rows(run, rid, features)
+            inside = missing_genes_outside_record([features[i] for i in own], length, own_strands(run, rid))
+            outside = {own[i] for i in inside}
+        else:
+            outside = set(missing_genes_outside_record(features, length, own_strands(run, rid)))
+        display.append((rid, [dataclasses.replace(f, status=NOT_IN_SEQUENCE) if i in outside else f
+                              for i, f in enumerate(features)]))
+    run.views_cache = (run.all_results, run.choice_version, chosen, display)
+    return chosen, display
+
+
+def health(run: Run, record_id: str, features: List[LiftedFeature], errors: Dict[str, str]) -> str:
+    if record_id in errors:
+        return "failed"
+    if not features:
+        return "empty"
+    if nothing_located(features):
+        return "no_genes"
+    if any(f.status in REVIEW_STATUSES for f in features):
+        return "needs_review"
+    if any(f.status == NOT_IN_SEQUENCE for f in features):
+        return "partial"
+    return "passed"
+
+
+def label_map(run: Run) -> Dict[str, str]:
+    """{canonical: display name}: the reference's own names when asked for."""
+    if not run.options.get("use_ref_names"):
+        return {}
+    return {f["name"]: f["raw_name"] for f in run.run_features() if f.get("raw_name") and f.get("name")}
+
+
+def gene_list(run: Run) -> List[Dict[str, Any]]:
+    labels = label_map(run)
+    owners = {}
+    if run.several:
+        from app.src.features.multi_ref import gene_owners
+        owners = gene_owners(run.references)
+    letters = _letters(run)
+    out = []
+    for f in run.run_features():
+        name = f.get("name") or f.get("raw_name")
+        out.append({
+            "name": name, "label": labels.get(name, name), "start": int(f["start"]), "end": int(f["end"]),
+            "strand": f.get("strand") or "+", "ref": letters.get(owners.get(name)) if owners else None,
+        })
+    return out
+
+
+def export_key(record_id: str, lf: LiftedFeature, gene: str) -> str:
+    return "|".join(str(v) for v in (record_id, gene, lf.status, lf.query_start, lf.query_end, lf.strand))
+
+
+def _pct(value: Optional[float], digits: int = 1) -> Optional[float]:
+    return None if value is None else round(float(value), digits)
+
+
+def results_view(run: Run) -> Dict[str, Any]:
+    chosen, display = views(run)
+    genes = gene_list(run)
+    names = [g["name"] for g in genes]
+    labels = label_map(run)
+    letters = _letters(run)
+    errors = {e["record_id"]: e["error"] for e in run.errors}
+
+    records = []
+    gene_pass = Counter()
+    gene_total = Counter()
+    flags = []
+    summary = summarize_counts(display)
+    absent = summary.pop(NOT_IN_SEQUENCE, 0)
+    rows_total = passing = review = 0
+    method_counts: Counter = Counter()
+    check_counts: Counter = Counter()
+    checked = replaced = 0
+    partial_records = 0
+    order = {rid: i for i, (rid, _) in enumerate(display)}
+    for rid, features in display:
+        record = run.record(rid)
+        by_name: Dict[str, LiftedFeature] = {}
+        for f in features:
+            by_name.setdefault(f.name, f)
+        h = health(run, rid, features, errors)
+        partial_records += any(f.status == NOT_IN_SEQUENCE for f in features)
+        own = record_reference(run, rid)
+        own_label = own.label if own is not None else None
+        cells = []
+        for name in names:
+            f = by_name.get(name)
+            if f is None:
+                cells.append(None)
+                continue
+            cells.append([mark(f), f.status, _pct(f.identity), _pct((f.coverage or 0) * 100 if f.coverage is not None else None),
+                          letters.get(f.reference) if run.several and f.reference and f.reference != own_label else None])
+        extra = [f.name for f in features if f.name not in set(names)]
+        for f in features:
+            rows_total += 1
+            if f.status == NOT_IN_SEQUENCE:
+                continue
+            method_counts[f.method or "unknown"] += 1
+            if f.annotation_check:
+                checked += 1
+                check_counts[f.annotation_check] += 1
+                replaced += f.annotation is not None
+            gene_total[f.name] += 1
+            if f.status in PASS_STATUSES:
+                passing += 1
+                gene_pass[f.name] += 1
+            if f.status in REVIEW_STATUSES:
+                review += 1
+                flags.append({
+                    "record": rid, "gene": f.name, "label": labels.get(f.name, f.name), "status": f.status,
+                    "identity": _pct(f.identity), "coverage": _pct(f.coverage * 100 if f.coverage is not None else None),
+                    "source_name": f.source_name, "start": f.query_start, "end": f.query_end,
+                    "length": (f.query_end - f.query_start + 1) if f.query_start and f.query_end else None,
+                    "method": f.method, "order": order[rid],
+                    "key": export_key(rid, f, labels.get(f.name, f.name)),
+                })
+        choice = run.reference_choices.get(rid)
+        records.append({
+            "id": rid,
+            "length": len(record.seq) if record is not None else None,
+            "health": h,
+            "ref": letters.get(choice.chosen) if choice is not None else None,
+            "cells": cells,
+            "extra": extra,
+            "review": sum(1 for f in features if f.status in REVIEW_STATUSES),
+            "error": errors.get(rid),
+        })
+    for flag in flags:
+        flag["approved"] = flag["key"] in run.approved
+        flag["excluded"] = flag["key"] in run.excluded
+    flags.sort(key=lambda f: (f["order"], names.index(f["gene"]) if f["gene"] in names else 99))
+
+    in_sequence = rows_total - absent
+    per_gene = [{"name": g["name"], "label": g["label"], "passed": gene_pass[g["name"]], "total": gene_total[g["name"]]} for g in genes]
+    view: Dict[str, Any] = {
+        "run_number": run.run_number,
+        "context": run.context_label(),
+        "virus": run.virus_name,
+        "genes": genes,
+        "records": records,
+        "numbers": {
+            "records": len(display),
+            "failed": len(errors),
+            "features": in_sequence,
+            "absent": absent,
+            "passing": passing,
+            "review": review,
+            "partial_records": partial_records,
+            "methods": dict(method_counts),
+            "checked": checked,
+            "check_counts": dict(check_counts),
+            "replaced": replaced,
+            "summary": summary,
+        },
+        "per_gene": per_gene,
+        "flags": flags,
+        "errors": [{"record": e["record_id"], "error": e["error"]} for e in run.errors],
+        "options": run.options,
+        "several": run.several,
+        "approved": len(run.approved),
+        "excluded": len(run.excluded),
+        "default_export_gene": _default_export_gene(per_gene),
+    }
+    if run.several:
+        view["references"] = references_view(run, display)
+    return view
+
+
+def _default_export_gene(per_gene: List[Dict]) -> Optional[str]:
+    """The gene the footer offers to export: the last one picked, else the first."""
+    return per_gene[0]["name"] if per_gene else None
+
+
+def references_view(run: Run, display: Results) -> Dict[str, Any]:
+    from web.core import compare_payload, reference_card
+    letters = _letters(run)
+    usage, far = summarize_choices([r.label for r in run.references], run.reference_choices)
+    total = max(1, len(run.reference_choices))
+    cards = []
+    for i, ref in enumerate(run.references):
+        u = usage.get(ref.label)
+        card = reference_card(ref, i)
+        card.update({"records": u.records if u else 0, "share": (u.records if u else 0) / total,
+                     "median_identity": u.median_identity if u else None})
+        cards.append(card)
+    kept_over = 0
+    split = 0
+    for choice in run.reference_choices.values():
+        if choice.kept_over is not None:
+            kept_over += 1
+        if choice.is_split:
+            split += 1
+    added = sum(c.added for c in run.reference_choices.values())
+    key = ("compare-run", tuple(r.label for r in run.references))
+    if key not in run.export:
+        run.export[key] = compare_payload(run.references)
+    compare = run.export[key]
+    boundary = sorted({g for pair in compare["pairs"] for g in pair["boundary"]})
+    return {
+        "cards": cards,
+        "far": [{"record": rid, "identity": round(identity, 1)} for rid, identity in far],
+        "far_identity": FAR_IDENTITY_PCT,
+        "kept_over": kept_over,
+        "split": split,
+        "added": added,
+        "boundary": boundary,
+        "compare": compare,
+        "letters": letters,
+    }
+
+
+# ── one record ────────────────────────────────────────────────────────────
+
+def _rescue_text(lf: LiftedFeature) -> str:
+    if lf.rescue_action:
+        return lf.rescue_action
+    if lf.rescue_target and lf.rescue_offset is not None:
+        return f"{lf.rescue_target} {lf.rescue_offset:+d} bp"
+    if lf.rescue_offset is not None:
+        return f"start {lf.rescue_offset:+d} bp"
+    return ""
+
+
+def feature_view(run: Run, record_id: str, lf: LiftedFeature, labels: Dict[str, str], letters: Dict[str, str]) -> Dict[str, Any]:
+    gene = labels.get(lf.name, lf.name)
+    own = record_reference(run, record_id)
+    key = export_key(record_id, lf, gene)
+    return {
+        "name": lf.name,
+        "label": gene,
+        "source_name": lf.source_name,
+        "ref_start": lf.ref_start, "ref_end": lf.ref_end,
+        "start": lf.query_start, "end": lf.query_end,
+        "strand": lf.strand,
+        "status": lf.status, "mark": mark(lf), "method": lf.method,
+        "coverage": _pct(lf.coverage * 100 if lf.coverage is not None else None),
+        "identity": _pct(lf.identity),
+        "raw_start": lf.raw_start, "raw_end": lf.raw_end,
+        "rescue": _rescue_text(lf),
+        "has_start": lf.has_start_codon, "has_stop": lf.has_stop_codon, "in_frame": lf.in_frame,
+        "annotation_check": lf.annotation_check, "best_match": lf.best_match,
+        "annotation": {"start": lf.annotation.query_start, "end": lf.annotation.query_end,
+                       "identity": _pct(lf.annotation.identity)} if lf.annotation is not None else None,
+        # Set only for a gene taken from a reference other than the record's own.
+        "ref": letters.get(lf.reference) if lf.reference and own is not None and lf.reference != own.label else None,
+        "length": (lf.query_end - lf.query_start + 1) if lf.query_start and lf.query_end else None,
+        "ref_length": (lf.ref_end - lf.ref_start + 1) if lf.ref_start and lf.ref_end else None,
+        "has_sequence": bool(lf.sequence),
+        "key": key,
+        "approved": key in run.approved,
+        "excluded": key in run.excluded,
+        "chosen": (record_id, lf.name) in run.choices,
+    }
+
+
+def record_view(run: Run, record_id: str) -> Dict[str, Any]:
+    chosen, display = views(run)
+    features = next((fs for rid, fs in display if rid == record_id), None)
+    record = run.record(record_id)
+    if features is None or record is None:
+        raise KeyError(record_id)
+    errors = {e["record_id"]: e["error"] for e in run.errors}
+    labels = label_map(run)
+    letters = _letters(run)
+    own = record_reference(run, record_id)
+    own_idx = own_rows(run, record_id, features)
+    offset, flipped = record_placement([features[i] for i in own_idx], own_strands(run, record_id), len(record.seq))
+    from web.core import reference_genes
+    ref_features = own.features if own is not None else run.ref_features
+    view: Dict[str, Any] = {
+        "id": record_id,
+        "description": record.description,
+        "length": len(record.seq),
+        "health": health(run, record_id, features, errors),
+        "error": errors.get(record_id),
+        "annotated": any(f.method == "direct" for f in features),
+        "reference": {
+            "letter": letters.get(own.label) if own is not None else None,
+            "label": own.label if own is not None else run.ref_record.id,
+            "length": own.length if own is not None else len(run.ref_record.seq),
+            "genes": reference_genes(ref_features),
+        },
+        "placement": {"offset": offset, "flipped": flipped},
+        "features": [feature_view(run, record_id, f, labels, letters) for f in features],
+        "placed": sum(1 for f in features if f.status in PASS_STATUSES and f.query_start is not None and f.ref_start is not None),
+        "expected": len(run.run_features()),
+    }
+    choice = run.reference_choices.get(record_id)
+    if choice is not None:
+        view["choice"] = {
+            "chosen": letters.get(choice.chosen),
+            "basis": choice.basis,
+            "fits": [{"ref": letters.get(f.label), "label": f.label, "fit": round(f.fit * 100, 1), "passed": f.passed,
+                      "expected": f.expected, "identity": _pct(f.identity)} for f in choice.fits],
+            "affinities": [{"gene": a.name, "label": labels.get(a.name, a.name), "closest": letters.get(a.closest),
+                            "gap": round(a.gap, 1), "leans": a.leans} for a in choice.affinities],
+            "elsewhere": [a.name for a in choice.elsewhere],
+            "added": choice.added,
+        }
+    return view
+
+
+def _run_row(run: Run, record_id: str, name: str) -> Optional[LiftedFeature]:
+    for rid, features in run.all_results:
+        if rid == record_id:
+            return next((f for f in features if f.name == name and f.ref_start is not None), None)
+    return None
+
+
+def _lift_key(run: Run, record_id: str, reference: Optional[str] = None) -> str:
+    if not run.several:
+        return record_id
+    return f"{record_id}\x1f{reference or record_reference(run, record_id).label}"
+
+
+def manual_lift(run: Run, record_id: str, reference: Optional[str] = None) -> List[LiftedFeature]:
+    key = _lift_key(run, record_id, reference)
+    if key not in run.manual_lifts:
+        record = run.record(record_id)
+        ref = next((r for r in run.references if r.label == reference), None) or record_reference(run, record_id)
+        o = run.options
+        rows = process_one_query_record(
+            ref_record=ref.record if ref else run.ref_record,
+            query_record=record,
+            ref_cds=ref.features if ref else run.ref_features,
+            ref_feature_type=ref.feature_type if ref else run.ref_feature_type,
+            min_coverage=o["min_coverage"], min_identity=o["min_identity"], evalue=o["evalue"],
+            rescue_window=o["rescue_window"], quiet=True,
+        )
+        run.manual_lifts[key] = tag(rows, ref.label) if ref else rows
+    return run.manual_lifts[key]
+
+
+def _find(run: Run, record_id: str, name: str) -> LiftedFeature:
+    _, display = views(run)
+    features = next((fs for rid, fs in display if rid == record_id), None)
+    if features is None:
+        raise KeyError(record_id)
+    lf = next((f for f in features if f.name == name), None)
+    if lf is None:
+        raise KeyError(name)
+    return lf
+
+
+def _protein(sequence: Optional[str], strand: str) -> Optional[str]:
+    if not sequence:
+        return None
+    try:
+        seq = Seq(sequence[: len(sequence) - len(sequence) % 3])
+        return str(seq.translate(table=1)).rstrip("*")
+    except Exception:
+        return None
+
+
+def gene_view(run: Run, record_id: str, name: str) -> Dict[str, Any]:
+    """One gene of one record: numbers, sequence, and the annotation check."""
+    lf = _find(run, record_id, name)
+    labels, letters = label_map(run), _letters(run)
+    view = feature_view(run, record_id, lf, labels, letters)
+    view["nt"] = lf.sequence
+    view["aa"] = _protein(lf.sequence, lf.strand)
+    view["cutoffs"] = {"coverage": run.options["min_coverage"] * 100, "identity": run.options["min_identity"] * 100}
+    view["check"] = _check_view(run, record_id, lf)
+    view["on_record"] = _reference_on_record(run, record_id, lf)
+    return view
+
+
+def _reference_on_record(run: Run, record_id: str, lf: LiftedFeature) -> Optional[List[int]]:
+    if lf.ref_start is None or lf.ref_end is None:
+        return None
+    own = record_reference(run, record_id)
+    if own is not None and lf.reference not in (None, own.label):
+        return None
+    _, display = views(run)
+    features = next(fs for rid, fs in display if rid == record_id)
+    record = run.record(record_id)
+    offset, flipped = record_placement([features[i] for i in own_rows(run, record_id, features)],
+                                       own_strands(run, record_id), len(record.seq))
+    start, end = lf.ref_start - offset, lf.ref_end - offset
+    length = len(record.seq)
+    return [length - end + 1, length - start + 1] if flipped else [start, end]
+
+
+def _check_view(run: Run, record_id: str, lf: LiftedFeature) -> Optional[Dict[str, Any]]:
+    """Annotation vs tblastn for a gene taken from the record's annotation."""
+    annotated = lf.annotation if lf.annotation is not None else lf
+    if annotated.method != "direct" or annotated.ref_start is None or lf.status == NOT_IN_SEQUENCE:
+        return None
+    lines: List[str] = []
+    gene = label_map(run).get(lf.name, lf.name)
+    if annotated.annotation_check and annotated.best_match:
+        lines.append(f"The annotated sequence matches {annotated.best_match} far better than {gene}.")
+    run_row = _run_row(run, record_id, lf.name)
+    action = None
+    can_check = False
+    tblastn_row = None
+    in_use = "annotation"
+    if lf.annotation is not None:
+        tblastn_row, in_use = lf, "tblastn"
+        action = "use_annotation"
+    elif run_row is not None and run_row.annotation is not None:
+        tblastn_row = run_row
+        action = "use_tblastn"
+    elif _lift_key(run, record_id, lf.reference) in run.manual_lifts:
+        alt = next((f for f in manual_lift(run, record_id, lf.reference) if f.name == lf.name), None)
+        if alt is None or alt.status not in PASS_STATUSES or alt.query_start is None:
+            lines.append(f"tblastn does not place {gene} on this record ({alt.status if alt else 'no_hit'}).")
+        else:
+            tblastn_row = alt
+            if (alt.query_start, alt.query_end) == (lf.query_start, lf.query_end):
+                lines.append(f"tblastn places {gene} at the same position ({STATUS_META.get(alt.status, {}).get('label', alt.status)}).")
+            else:
+                action = "use_tblastn"
+    else:
+        can_check = True
+    ref_span = _reference_on_record(run, record_id, annotated)
+    return {
+        "verdict": lf.annotation_check,
+        "lines": lines,
+        "in_use": in_use,
+        "action": action,
+        "can_check": can_check,
+        "reference": ref_span,
+        "annotation": {"start": annotated.query_start, "end": annotated.query_end, "identity": _pct(annotated.identity),
+                       "coverage": _pct(annotated.coverage * 100 if annotated.coverage is not None else None)},
+        "tblastn": {"start": tblastn_row.query_start, "end": tblastn_row.query_end, "identity": _pct(tblastn_row.identity),
+                    "status": tblastn_row.status} if tblastn_row is not None else None,
+    }
+
+
+def gene_action(run: Run, record_id: str, name: str, action: str) -> Dict[str, Any]:
+    """Keep / exclude / re-lift / use annotation / use tblastn / check with tblastn."""
+    lf = _find(run, record_id, name)
+    gene = label_map(run).get(lf.name, lf.name)
+    key = export_key(record_id, lf, gene)
+    message = ""
+    if action == "keep":
+        run.excluded.discard(key)
+        if key in run.approved:
+            run.approved.discard(key)
+            message = f"{gene} on {record_id} is no longer approved for export."
+        else:
+            run.approved.add(key)
+            message = f"{gene} on {record_id} approved for FASTA export."
+    elif action == "exclude":
+        run.approved.discard(key)
+        if key in run.excluded:
+            run.excluded.discard(key)
+            message = f"{gene} on {record_id} is back in the export."
+        else:
+            run.excluded.add(key)
+            message = f"{gene} on {record_id} left out of the export."
+    elif action == "check":
+        manual_lift(run, record_id, lf.reference)
+        message = "Checked with tblastn."
+    elif action in ("use_tblastn", "relift"):
+        run_row = _run_row(run, record_id, lf.name)
+        if lf.annotation is None and run_row is not None and run_row.annotation is not None:
+            run.choices.pop((record_id, lf.name), None)   # back to the run's own tblastn row
+        else:
+            alt = next((f for f in manual_lift(run, record_id, lf.reference) if f.name == lf.name), None)
+            if alt is None or alt.status not in PASS_STATUSES or alt.query_start is None:
+                return {"ok": False, "message": f"tblastn does not place {gene} on {record_id} ({alt.status if alt else 'no_hit'}); nothing changed."}
+            if lf.method == "direct":
+                alt = dataclasses.replace(alt, source_name=lf.source_name, annotation_check=lf.annotation_check,
+                                          best_match=lf.best_match, annotation=lf)
+            run.choices[(record_id, lf.name)] = alt
+        run.choice_version += 1
+        message = f"{gene} on {record_id} now uses tblastn's placement."
+    elif action == "use_annotation":
+        run_row = _run_row(run, record_id, lf.name)
+        if run_row is not None and run_row.annotation is None:
+            run.choices.pop((record_id, lf.name), None)
+        elif lf.annotation is not None:
+            run.choices[(record_id, lf.name)] = lf.annotation
+        run.choice_version += 1
+        message = f"{gene} on {record_id} now uses the record's annotation."
+    else:
+        raise ValueError(f"Unknown action {action}")
+    return {"ok": True, "message": message}
+
+
+# ── export ────────────────────────────────────────────────────────────────
+
+DEFAULT_EXPORT = {
+    "genes": None, "mode": "one", "include_rescued": True, "include_extrapolated": True,
+    "include_review": True, "min_coverage": 0.5, "min_identity": 0.0,
+}
+
+
+def export_settings(run: Run) -> Dict[str, Any]:
+    settings = run.export.setdefault("settings", dict(DEFAULT_EXPORT))
+    if "naming" not in run.export:
+        run.export["naming"] = load_settings()
+    return settings
+
+
+def update_export(run: Run, body: Dict[str, Any]) -> None:
+    settings = export_settings(run)
+    for key in DEFAULT_EXPORT:
+        if key in body:
+            settings[key] = body[key]
+    if "naming" in body:
+        run.export["naming"] = valid_settings(body["naming"])
+        try:
+            save_settings(run.export["naming"])
+        except OSError:
+            pass  # a read-only config folder only loses the convenience
+    if "approve" in body:
+        for key, on in (body["approve"] or {}).items():
+            (run.approved.add if on else run.approved.discard)(key)
+    if body.get("clear_approvals"):
+        run.approved.clear()
+
+
+def _accepted(settings: Dict[str, Any]) -> set:
+    accepted = {"ok", "direct"}
+    if settings.get("include_rescued"):
+        accepted.add("ok_rescued")
+    if settings.get("include_extrapolated"):
+        accepted.add("ok_extrapolated")
+    return accepted
+
+
+def _left_out_reason(lf: LiftedFeature, approved: bool, excluded: bool, settings: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    label = STATUS_META.get(lf.status, {}).get("label", lf.status)
+    if lf.status == NOT_IN_SEQUENCE:
+        label = "Not in sequence"
+    if not lf.sequence:
+        return "no_sequence", f"No sequence ({label})"
+    if excluded:
+        return "excluded", "Left out by you"
+    if approved and settings.get("include_review"):
+        return None
+    if lf.status not in _accepted(settings):
+        if lf.status in ("ok_rescued", "ok_extrapolated"):
+            return "option_off", f"{label}: its option is off"
+        if lf.status in MANUALLY_APPROVABLE:
+            return "review", f"{label}: needs review, approve it to export"
+        return "status", f"{label}"
+    if lf.coverage is not None and lf.coverage < settings["min_coverage"]:
+        return "coverage", f"Coverage {lf.coverage:.1%} under the {settings['min_coverage']:.0%} limit"
+    if lf.identity is not None and lf.identity < settings["min_identity"]:
+        return "identity", f"Identity {lf.identity:.1f}% under the {settings['min_identity']:.0f}% limit"
+    return None
+
+
+def _sorted_out(run: Run) -> Tuple[List[Tuple[str, LiftedFeature, str]], List[Tuple[str, LiftedFeature, str, str, str]], Dict]:
+    settings = export_settings(run)
+    _, display = views(run)
+    labels = label_map(run)
+    all_genes = [g["label"] for g in gene_list(run)]
+    selected = settings["genes"] if settings["genes"] is not None else all_genes
+    candidates, left_out = [], []
+    for rid, features in display:
+        for lf in features:
+            gene = labels.get(lf.name, lf.name)
+            if gene not in selected:
+                continue
+            key = export_key(rid, lf, gene)
+            reason = _left_out_reason(lf, key in run.approved, key in run.excluded, settings)
+            if reason is None:
+                candidates.append((rid, lf, gene))
+            else:
+                left_out.append((rid, lf, gene, *reason))
+    return candidates, left_out, {"selected": selected, "all": all_genes}
+
+
+def _header(run: Run, naming: Dict, rid: str, lf: LiftedFeature, gene: str) -> str:
+    cache = run.export.setdefault("metadata", {})
+    if rid not in cache:
+        record = run.record(rid)
+        cache[rid] = record_metadata(record) if record is not None else {"accession": rid}
+    return build_header(naming["fields"], naming["separator"], naming["missing"], cache[rid], gene, lf)
+
+
+def export_view(run: Run) -> Dict[str, Any]:
+    settings = export_settings(run)
+    naming = run.export["naming"]
+    candidates, left_out, genes = _sorted_out(run)
+    _, display = views(run)
+    labels = label_map(run)
+    exportable = Counter(labels.get(lf.name, lf.name) for _, fs in display for lf in fs
+                         if lf.sequence and lf.status in PASS_STATUSES and lf.status != NOT_IN_SEQUENCE)
+    per_gene = Counter(gene for _, _, gene in candidates)
+    selected = genes["selected"]
+    preview = []
+    if candidates:
+        if settings["mode"] == "all":
+            first = [row for gene in selected for row in candidates if row[2] == gene]
+        else:
+            first_gene = next(g for g in selected if per_gene[g])
+            first = [row for row in candidates if row[2] == first_gene]
+        preview = make_unique([_header(run, naming, *row) for row in first[:50]], naming["separator"])[:3]
+    reasons = Counter(kind for *_, kind, _ in left_out)
+    review_rows = []
+    for rid, features in display:
+        for lf in features:
+            gene = labels.get(lf.name, lf.name)
+            if gene in selected and lf.status in MANUALLY_APPROVABLE and lf.sequence:
+                key = export_key(rid, lf, gene)
+                review_rows.append({
+                    "record": rid, "gene": gene, "status": lf.status, "identity": _pct(lf.identity),
+                    "coverage": _pct(lf.coverage * 100 if lf.coverage is not None else None),
+                    "rescue": _rescue_text(lf), "key": key, "approved": key in run.approved,
+                })
+    return {
+        "settings": settings,
+        "naming": naming,
+        "fields": FIELDS,
+        "presets": PRESETS,
+        "genes": [{**g, "exportable": exportable[g["label"]], "passing": per_gene[g["label"]]} for g in gene_list(run)],
+        "selected": selected,
+        "candidates": len(candidates),
+        "per_gene": dict(per_gene),
+        "preview": preview,
+        "file_name": "all_genes.fasta" if settings["mode"] == "all" else (
+            f"{next((g for g in selected if per_gene[g]), selected[0] if selected else 'gene')}.fasta"),
+        "left_out": {
+            "total": len(left_out),
+            "reasons": dict(reasons),
+            "rows": [{"record": rid, "gene": gene, "status": lf.status, "why": text,
+                      "coverage": _pct(lf.coverage * 100 if lf.coverage is not None else None), "identity": _pct(lf.identity)}
+                     for rid, lf, gene, _, text in left_out[:300]],
+        },
+        "review_rows": review_rows[:500],
+        "review_total": len(review_rows),
+        "approved": len(run.approved),
+        "context": run.context_label(),
+    }
+
+
+def fasta_text(run: Run, gene: Optional[str]) -> Tuple[str, str, int]:
+    """(file name, text, sequence count) for one gene, or all picked genes when gene is None."""
+    export_settings(run)
+    naming = run.export["naming"]
+    candidates, _, genes = _sorted_out(run)
+    if gene is None:
+        rows = [row for g in genes["selected"] for row in candidates if row[2] == g]
+        name = "all_genes.fasta"
+    else:
+        rows = [row for row in candidates if row[2] == gene]
+        name = f"{gene}.fasta"
+    headers = make_unique([_header(run, naming, *row) for row in rows], naming["separator"])
+    text = "".join(f">{h}\n{row[1].sequence}\n" for h, row in zip(headers, rows))
+    return name, text, len(rows)
+
+
+def left_out_tsv(run: Run) -> str:
+    export_settings(run)
+    naming = run.export["naming"]
+    _, left_out, _ = _sorted_out(run)
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+    writer.writerow(["record", "fasta_name", "gene", "status", "coverage", "identity", "why_left_out"])
+    for rid, lf, gene, _, text in left_out:
+        writer.writerow([rid, _header(run, naming, rid, lf, gene), gene, lf.status,
+                         "" if lf.coverage is None else round(lf.coverage * 100, 1),
+                         "" if lf.identity is None else round(lf.identity, 1), text])
+    return out.getvalue()
+
+
+def results_tsv(run: Run, raw_names: bool) -> str:
+    """Every feature with coordinates, status and method (ui/services._results_to_df)."""
+    chosen, _ = views(run)
+    labels = label_map(run)
+    has_ref = run.several
+    has_check = any(f.annotation_check for _, fs in chosen for f in fs)
+    columns = ["record_id", "name", "source_name", "start", "end", "strand", "status", "coverage", "identity", "method"]
+    if has_check:
+        columns += ["annotation_check", "best_match", "annotation_start", "annotation_end"]
+    if has_ref:
+        columns.append("reference")
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+    writer.writerow(columns)
+    for rid, features in chosen:
+        for lf in features:
+            name = labels.get(lf.name, lf.name)
+            if raw_names and lf.source_name:
+                name = lf.source_name
+            row = [rid, name, lf.source_name or "", lf.query_start, lf.query_end, lf.strand, lf.status,
+                   round(lf.coverage, 3) if lf.coverage else None, lf.identity, lf.method]
+            if has_check:
+                row += [lf.annotation_check or "", lf.best_match or "",
+                        lf.annotation.query_start if lf.annotation else None, lf.annotation.query_end if lf.annotation else None]
+            if has_ref:
+                row.append(lf.reference or "")
+            writer.writerow(["" if v is None else v for v in row])
+    return out.getvalue()
