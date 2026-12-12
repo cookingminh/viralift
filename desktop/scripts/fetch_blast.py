@@ -71,7 +71,7 @@ def download(target: str) -> None:
                 target_path = OUT / Path(member.name).name
                 target_path.write_bytes(source.read())
                 target_path.chmod(0o755)
-        print(f"BLAST+ {VERSION} ({archive}) → {OUT}", flush=True)
+        print(f"BLAST+ {VERSION} ({archive}) -> {OUT}", flush=True)
         return
     raise SystemExit("Could not get tblastn:\n  " + "\n  ".join(errors))
 
@@ -88,7 +88,7 @@ def main() -> None:
         target = OUT / Path(args.source).name
         shutil.copy2(args.source, target)
         target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        print(f"Copied {args.source} → {target}")
+        print(f"Copied {args.source} -> {target}")
     else:
         download(args.target)
 

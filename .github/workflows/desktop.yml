@@ -43,6 +43,10 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  # Python on Windows runners writes to pipes in cp1252 otherwise.
+  PYTHONUTF8: "1"
+
 jobs:
   build:
     name: ${{ matrix.name }}
