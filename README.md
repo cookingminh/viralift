@@ -97,9 +97,10 @@ Fetch genomes for a virus from NCBI by organism or an NCBI search query, with fi
 ### Settings
 
 - **NCBI:** your email and an optional API key, for faster downloads.
-- **LLM alias review:** turn it on and add an OpenAI API key. Keys are stored in `settings.json` in the data folder, readable only by your user account, and are never shown in full again.
+- **LLM alias review:** turn it on, add an OpenAI API key and pick the model.
+- **Test** checks a key before you rely on it. Keys are stored in `settings.json` in the data folder, readable only by your user account, and are never shown in full again.
 - **Updates:** check for a newer version.
-- **Files:** where your data lives.
+- **Files:** where your data lives, with Copy and, in the desktop app, Open folder.
 
 ![Settings: NCBI, LLM review, updates and files](docs/screenshots/settings.png)
 
