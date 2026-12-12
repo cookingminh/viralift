@@ -35,6 +35,7 @@ from ui.reference_library import (
     rename_virus,
     save_reference,
     set_default,
+    suggest_reference,
 )
 from web.core import StepError, reference_genes
 
@@ -86,6 +87,29 @@ def viruses() -> List[Dict[str, Any]]:
     return out
 
 
+_MAP_CACHE: Dict[Tuple[str, float, str, float], Optional[Dict[str, Any]]] = {}
+
+
+def _reference_map(path: Path, refs: List[Dict]) -> Optional[Dict[str, Any]]:
+    """The virus's default (else most recent) saved reference as a gene strip,
+    gene names standardised with this alias config. None without a reference."""
+    entry = suggest_reference(refs[0].get("virus_name"), refs) if refs else None
+    if entry is None:
+        return None
+    file = reference_file(entry)
+    if not file.exists():
+        return None
+    key = (str(file), file.stat().st_mtime, str(path), path.stat().st_mtime if path.exists() else 0.0)
+    if key not in _MAP_CACHE:
+        try:
+            record = load_single_genbank(file)
+            features, _, _, _, _ = prepare_reference_features(record, str(path) if path.exists() else None, str(REGISTRY_PATH))
+            _MAP_CACHE[key] = {"id": record.id, "length": len(record.seq), "genes": reference_genes(features)}
+        except Exception:
+            _MAP_CACHE[key] = None
+    return _MAP_CACHE[key]
+
+
 def virus_detail(virus: str) -> Dict[str, Any]:
     entry = _entry(virus)
     path = _config_path(entry)
@@ -115,6 +139,7 @@ def virus_detail(virus: str) -> Dict[str, Any]:
             "keywords": len(entry.get("keywords", [])),
         },
         "notes": cfg.get("notes"),
+        "map": _reference_map(path, refs),
     }
 
 
@@ -163,6 +188,23 @@ def edit_virus(virus: str, op: str, body: Dict[str, Any]) -> str:
         _set_aliases(cfg, canonical, [a for a in _aliases(cfg["canonical_names"].get(canonical)) if normalize_text(a) not in drop])
         save_validated_alias_config(path, cfg)
         return f"Removed {len(names)} alias(es) from {canonical}."
+    if op == "move_aliases":
+        source, target = body.get("canonical"), body.get("target")
+        if source not in cfg["canonical_names"] or target not in cfg["canonical_names"] or source == target:
+            raise StepError("Pick another canonical name to move the aliases to.")
+        moving = {normalize_text(a) for a in names}
+        kept, moved = [], []
+        for alias in _aliases(cfg["canonical_names"][source]):
+            (moved if normalize_text(alias) in moving else kept).append(alias)
+        if not moved:
+            raise StepError("No alias to move.")
+        _set_aliases(cfg, source, kept)
+        dest = _aliases(cfg["canonical_names"][target])
+        norms = {normalize_text(a) for a in dest}
+        dest += [a for a in moved if normalize_text(a) not in norms]
+        _set_aliases(cfg, target, dest)
+        save_validated_alias_config(path, cfg)
+        return f"Moved {len(moved)} alias(es) from {source} to {target}."
     if op == "delete_canonical":
         canonical = body.get("canonical")
         cfg["canonical_names"].pop(canonical, None)
