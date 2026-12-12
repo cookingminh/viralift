@@ -4,6 +4,9 @@
 #                         installers and latest.json (what installed apps check)
 #   workflow_dispatch  -> same, as a draft release (nothing reaches users until
 #                         you publish the draft)
+#   pull request       -> build only (no release, no updater signing): the
+#                         installers are attached to the run as artifacts, to
+#                         try before merging
 #
 # Releasing: set the version in pyproject.toml AND frontend/package.json to
 # X.Y.Z, merge, then `git tag vX.Y.Z && git push origin vX.Y.Z` (the Docker
@@ -24,10 +27,18 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "web/**"
+      - "frontend/**"
+      - "app/**"
+      - "ui/**"
+      - ".github/workflows/desktop.yml"
 
 concurrency:
   group: desktop-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: write
@@ -112,7 +123,18 @@ jobs:
         working-directory: desktop
         run: npm ci
 
+      # Pull requests: installers only, unsigned for the updater (the signing
+      # key is not available to PR runs), attached to the run as artifacts.
+      - name: Build installers (pull request)
+        if: github.event_name == 'pull_request'
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: desktop
+          uploadWorkflowArtifacts: true
+          args: ${{ matrix.args }} --config src-tauri/tauri.unsigned.conf.json
+
       - name: Build installers and publish the release
+        if: github.event_name != 'pull_request'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
