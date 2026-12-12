@@ -35,25 +35,34 @@ export function RecordPanel({
   const [allSeq, setAllSeq] = useState(false);
   const { busy, run: act } = useAction();
   const toast = useToast();
-  const loadRecord = useCallback(() => api.get(`/runs/${run.id}/records/${encodeURIComponent(recordId)}`).then(setRec), [run.id, recordId]);
+  // Switching record or gene keeps the current content on screen (dimmed)
+  // until the new one arrives: blanking it would shrink the page and make the
+  // browser jump the scroll position.
+  const loadRecord = useCallback(
+    () => api.get(`/runs/${run.id}/records/${encodeURIComponent(recordId)}`).then((r: any) => setRec({ ...r, _for: recordId })),
+    [run.id, recordId],
+  );
   useEffect(() => {
-    setRec(null);
-    setView(null);
     loadRecord().catch((e) => toast(e.message, "e"));
   }, [loadRecord, toast]);
+  useEffect(() => setView(null), [recordId]);
+  const ready = rec?._for === recordId;
 
   // The gene to open: the one asked for, else the first that needs a look.
   const selected = useMemo(() => {
-    if (!rec) return null;
+    if (!rec || !ready) return null;
     if (gene && rec.features.some((f: any) => f.name === gene)) return gene;
     const look = rec.features.find((f: any) => f.mark === "l" || f.mark === "n");
     return (look ?? rec.features.find((f: any) => f.ref_start !== null) ?? rec.features[0])?.name ?? null;
-  }, [rec, gene]);
+  }, [rec, gene, ready]);
 
   useEffect(() => {
-    if (!selected) return setDetail(null);
+    if (!selected) return;
     setAllSeq(false);
-    api.get(`/runs/${run.id}/records/${encodeURIComponent(recordId)}/genes/${encodeURIComponent(selected)}`).then(setDetail).catch((e) => toast(e.message, "e"));
+    api
+      .get(`/runs/${run.id}/records/${encodeURIComponent(recordId)}/genes/${encodeURIComponent(selected)}`)
+      .then((g: any) => setDetail({ ...g, _for: recordId }))
+      .catch((e) => toast(e.message, "e"));
   }, [run.id, recordId, selected, toast]);
 
   const pick = onPick;
@@ -71,11 +80,12 @@ export function RecordPanel({
   const hi = aligned ? Math.max(rec.reference.length, rec.length + rec.placement.offset) : Math.max(rec.reference.length, rec.length);
   const zc = zoomControls(view, setView, lo, hi);
   const review = rec.features.filter((f: any) => f.mark === "l" || f.mark === "n").length;
-  const d = detail && detail.name === selected ? detail : null;
+  const d = detail;
+  const stale = !ready || !detail || detail._for !== recordId || detail.name !== selected;
   const choice = rec.choice;
 
   return (
-    <div className="col" style={{ gap: 20 }}>
+    <div className={`col${ready ? "" : " stale"}`} style={{ gap: 20 }} aria-busy={!ready}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
         <div className="col" style={{ gap: 2 }}>
           <h2 className="h2 mono" style={{ fontSize: 22, fontWeight: 700 }}>
@@ -193,7 +203,7 @@ export function RecordPanel({
       </section>
 
       {d && (
-        <div className="row" style={{ gap: "40px 48px" }}>
+        <div className={`row${stale ? " stale" : ""}`} style={{ gap: "40px 48px" }}>
           <section className={`sec${d.mark === "l" || d.mark === "n" ? " o" : ""}`} style={{ flex: "1 1 460px" }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <h2 className="h2">{d.label}</h2>

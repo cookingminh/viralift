@@ -333,7 +333,6 @@ export function Results({
       {sel.record && (
         <section className={`sec${view.records.find((r: any) => r.id === sel.record)?.review ? " o" : ""}`} style={{ paddingTop: 14 }}>
           <RecordPanel
-            key={sel.record}
             run={run}
             recordId={sel.record}
             gene={sel.gene}
