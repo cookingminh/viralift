@@ -41,7 +41,7 @@ export const STATUS_HELP: Record<string, string> = {
   ok_extrapolated: "Part of the gene was missing from the hit and was extended from the reference.",
   ok_no_start_codon: "Passes, but has no start codon (often a frameshift product such as ORF1b).",
   ok_gap_filled: "Placed between its neighbours where the hit was weak.",
-  invalid_boundaries: "Strong protein match, but the CDS failed start / stop / frame checks.",
+  invalid_boundaries: "Strong protein match, but the CDS fails a start / stop / frame check, or has a stop codon inside it (often a sequencing error or frameshift in the record).",
   low_coverage: "The match covers less of the reference protein than the run's cut-off.",
   low_identity: "The protein is less identical to the reference than the run's cut-off.",
   low_coverage_and_identity: "Both coverage and identity are under the cut-offs.",

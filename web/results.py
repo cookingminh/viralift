@@ -275,6 +275,18 @@ def _letters(run: Run) -> Dict[str, str]:
     return {r.label: letter(i) for i, r in enumerate(run.references)} if run.several else {}
 
 
+def _internal_stop(sequence: Optional[str]) -> Optional[int]:
+    """1-based codon of the first in-frame stop before the last codon, if any:
+    the check validate_cds_boundaries fails a CDS on (invalid_boundaries)."""
+    if not sequence or len(sequence) % 3:
+        return None
+    seq = sequence.upper()
+    for i in range(0, len(seq) - 3, 3):
+        if seq[i:i + 3] in ("TAA", "TAG", "TGA"):
+            return i // 3 + 1
+    return None
+
+
 def record_reference(run: Run, record_id: str):
     if not run.several:
         return None
@@ -559,6 +571,7 @@ def feature_view(run: Run, record_id: str, lf: LiftedFeature, labels: Dict[str, 
         "raw_start": lf.raw_start, "raw_end": lf.raw_end,
         "rescue": _rescue_text(lf),
         "has_start": lf.has_start_codon, "has_stop": lf.has_stop_codon, "in_frame": lf.in_frame,
+        "internal_stop": _internal_stop(lf.sequence),
         "annotation_check": lf.annotation_check, "best_match": lf.best_match,
         "annotation": {"start": lf.annotation.query_start, "end": lf.annotation.query_end,
                        "identity": _pct(lf.annotation.identity)} if lf.annotation is not None else None,

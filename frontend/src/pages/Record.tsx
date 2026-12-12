@@ -282,7 +282,8 @@ export function RecordPanel({
                       Checks
                     </th>
                     <td colSpan={2}>
-                      start codon {d.has_start ? "✓" : "✗"} · stop codon {d.has_stop ? "✓" : "✗"} · in frame {d.in_frame ? "✓" : "✗"}
+                      start codon {d.has_start ? "✓" : "✗"} · stop codon {d.has_stop ? "✓" : "✗"} · in frame {d.in_frame ? "✓" : "✗"} ·{" "}
+                      {d.internal_stop ? <span className="o-text">stop codon inside the gene ✗ (codon {d.internal_stop})</span> : "no stop inside ✓"}
                     </td>
                   </tr>
                 )}
