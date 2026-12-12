@@ -1,26 +1,43 @@
-// Step 3 · Results overview (C08) and several references (C10)
+// Step 3 · Results (R1 + R2 on the design canvas): one page in three tiers.
+// A compact run summary, the Records × genes matrix, then the selected record
+// and gene opened right under it. Selecting never changes the page or scrolls
+// it: the selection is written into the URL with replaceState only.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, download, fmt, pct } from "../api";
 import { useChrome } from "../App";
+import { Matrix, MatrixLegend } from "../Matrix";
 import { MultiRefMap } from "../maps";
-import { HEALTH_LABEL, shortGene, STATUS_HELP, statusLabel } from "../status";
-import { Banner, Dot, Seg, Spinner, useAction, useToast } from "../ui";
+import { Banner, Spinner, useAction, useToast } from "../ui";
 import { Loading } from "./Names";
+import { RecordPanel } from "./Record";
 import type { RunState } from "./Run";
 
 const HEALTH_ORDER = ["failed", "needs_review", "no_genes", "partial", "passed", "empty"];
-const PAGE = 120;
+const enc = encodeURIComponent;
 
-export function Results({ run, go, onNew, onState }: { run: RunState; go: (p: string) => void; onNew: () => void; onState: (s: RunState) => void }) {
+export function Results({
+  run,
+  go,
+  onNew,
+  onState,
+  initial,
+}: {
+  run: RunState;
+  go: (p: string) => void;
+  onNew: () => void;
+  onState: (s: RunState) => void;
+  initial?: { record?: string; gene?: string };
+}) {
   const [view, setView] = useState<any>(null);
   const [search, setSearch] = useState("");
   const [health, setHealth] = useState("all");
   const [sort, setSort] = useState("review");
   const [refFilter, setRefFilter] = useState("all");
-  const [limit, setLimit] = useState(PAGE);
-  const [flagIndex, setFlagIndex] = useState(0);
-  const [gene, setGene] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [sel, setSel] = useState<{ record: string | null; gene: string | null }>({ record: initial?.record ?? null, gene: initial?.gene ?? null });
+  const [flagIndex, setFlagIndex] = useState(-1);
   const [showErrors, setShowErrors] = useState(false);
+  const [showRefs, setShowRefs] = useState(false);
   const { busy, run: act } = useAction();
   const toast = useToast();
   const chrome = useChrome();
@@ -32,17 +49,6 @@ export function Results({ run, go, onNew, onState }: { run: RunState; go: (p: st
   }, [load, toast]);
 
   const flags = view?.flags ?? [];
-  const flag = flags[Math.min(flagIndex, Math.max(0, flags.length - 1))];
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
-      if (e.key === "j" || e.key === "J") setFlagIndex((i) => Math.min(i + 1, flags.length - 1));
-      if (e.key === "k" || e.key === "K") setFlagIndex((i) => Math.max(i - 1, 0));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [flags.length]);
 
   const records = useMemo(() => {
     if (!view) return [];
@@ -51,8 +57,8 @@ export function Results({ run, go, onNew, onState }: { run: RunState; go: (p: st
     if (q) rows = rows.filter((r) => r.id.toLowerCase().includes(q));
     if (health !== "all") rows = rows.filter((r) => (health === "review" ? r.health === "needs_review" || r.health === "no_genes" : r.health === health));
     if (refFilter !== "all") rows = rows.filter((r) => r.ref === refFilter);
-    const gi = gene ? view.genes.findIndex((g: any) => g.name === gene) : -1;
-    const val = (r: any, k: number) => (gi >= 0 ? r.cells[gi]?.[k] : null) ?? 999;
+    const gi = focus ? view.genes.findIndex((g: any) => g.name === focus) : -1;
+    const val = (r: any, k: number) => (gi >= 0 ? r.cells[gi]?.[k] : Math.min(...r.cells.filter(Boolean).map((c: any) => c[k] ?? 999), 999)) ?? 999;
     const order = [...rows];
     if (sort === "review") order.sort((a, b) => HEALTH_ORDER.indexOf(a.health) - HEALTH_ORDER.indexOf(b.health) || b.review - a.review);
     if (sort === "identity") order.sort((a, b) => val(a, 2) - val(b, 2));
@@ -60,45 +66,119 @@ export function Results({ run, go, onNew, onState }: { run: RunState; go: (p: st
     if (sort === "length") order.sort((a, b) => (a.length ?? 0) - (b.length ?? 0));
     if (sort === "ref") order.sort((a, b) => String(a.ref).localeCompare(String(b.ref)));
     return order;
-  }, [view, search, health, sort, refFilter, gene]);
+  }, [view, search, health, sort, refFilter, focus]);
+
+  // Something is always open under the matrix: the asked-for record, else the
+  // first flag, else the first row.
+  useEffect(() => {
+    if (!view || (sel.record && view.records.some((r: any) => r.id === sel.record))) return;
+    const first = flags[0];
+    if (first) setSel({ record: first.record, gene: first.gene });
+    else if (records[0]) setSel({ record: records[0].id, gene: null });
+  }, [view, sel.record, flags, records]);
+
+  // The selection goes into the URL for copying a link, without a hashchange
+  // (which would re-render the route and scroll the page to the top).
+  useEffect(() => {
+    if (!sel.record) return;
+    const next = `#/run/results/${enc(sel.record)}${sel.gene ? "/" + enc(sel.gene) : ""}`;
+    if (window.location.hash !== next) window.history.replaceState(null, "", next);
+  }, [sel]);
+
+  const select = useCallback((record: string, gene: string | null) => setSel({ record, gene }), []);
+  const index = records.findIndex((r: any) => r.id === sel.record);
+  const stepRecord = useCallback(
+    (d: number) => {
+      if (!records.length) return;
+      const i = index < 0 ? 0 : (index + d + records.length) % records.length;
+      setSel({ record: records[i].id, gene: sel.gene });
+    },
+    [records, index, sel.gene],
+  );
+  const stepFlag = useCallback(
+    (d: number) => {
+      if (!flags.length) return;
+      const i = flagIndex < 0 ? (d > 0 ? 0 : flags.length - 1) : (flagIndex + d + flags.length) % flags.length;
+      setFlagIndex(i);
+      setSel({ record: flags[i].record, gene: flags[i].gene });
+    },
+    [flags, flagIndex],
+  );
+  const stepGene = useCallback(
+    (d: number) => {
+      const row = view?.records.find((r: any) => r.id === sel.record);
+      if (!row) return;
+      const present = view.genes.filter((_: any, i: number) => row.cells[i]).map((g: any) => g.name);
+      if (!present.length) return;
+      const at = present.indexOf(sel.gene);
+      const i = at < 0 ? 0 : (at + d + present.length) % present.length;
+      setSel({ record: sel.record, gene: present[i] });
+    },
+    [view, sel],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const keys: Record<string, () => void> = {
+        j: () => stepFlag(1),
+        J: () => stepFlag(1),
+        k: () => stepFlag(-1),
+        K: () => stepFlag(-1),
+        ArrowDown: () => stepRecord(1),
+        ArrowUp: () => stepRecord(-1),
+        ArrowRight: () => stepGene(1),
+        ArrowLeft: () => stepGene(-1),
+      };
+      const fn = keys[e.key];
+      if (fn) {
+        e.preventDefault();
+        fn();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [stepFlag, stepRecord, stepGene]);
 
   if (!view) return <Loading />;
   const n = view.numbers;
   const passRate = n.features ? (100 * n.passing) / n.features : 0;
-  const exportGene = gene ?? flag?.gene ?? view.default_export_gene;
+  const exportGene = focus ?? sel.gene ?? view.default_export_gene;
   const exportLabel = view.genes.find((g: any) => g.name === exportGene)?.label ?? exportGene;
-
-  const flagAction = (action: string) =>
-    act(action, async () => {
-      const out = await api.post(`/runs/${run.id}/records/${encodeURIComponent(flag.record)}/genes/${encodeURIComponent(flag.gene)}/${action}`);
-      toast(out.message, out.ok ? undefined : "e");
-      await load();
-    });
+  const nextFlag = flags[(flagIndex + 1) % Math.max(1, flags.length)];
 
   const exportGeneNow = () =>
     act("export", async () => {
       await api.put(`/runs/${run.id}/export`, { genes: [exportLabel] });
       go("run/export");
     });
-
-  const openRecord = (id: string, g?: string) => go(`run/record/${encodeURIComponent(id)}${g ? "/" + encodeURIComponent(g) : ""}`);
-  const firstLook = flags[0]?.record ?? view.records.find((r: any) => r.health !== "passed")?.id ?? view.records[0]?.id;
+  const checkLine =
+    n.checked > 0
+      ? `${fmt(n.check_counts.confirmed ?? 0)} of ${fmt(n.checked)} annotated genes match the reference` +
+        Object.entries(n.check_counts)
+          .filter(([k]) => k !== "confirmed")
+          .map(([k, v]) => ` · ${fmt(v as number)} ${k.replace(/_/g, " ")}`)
+          .join("") +
+        (n.replaced > 0 ? `; tblastn’s placement is used for ${fmt(n.replaced)}` : "")
+      : null;
+  const counts = {
+    review: view.records.filter((r: any) => r.health === "needs_review" || r.health === "no_genes").length,
+    passed: view.records.filter((r: any) => r.health === "passed").length,
+    partial: view.records.filter((r: any) => r.health === "partial").length,
+    failed: view.records.filter((r: any) => r.health === "failed").length,
+  };
 
   return (
     <main className="wrap">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div className="kick">
           Step 3 of 3 · Results · run {view.run_number}
           {view.several ? ` · ${view.references.cards.length} references` : ""}
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
-          {firstLook && (
-            <button className="btn" onClick={() => openRecord(firstLook, flags[0]?.gene)}>
-              Genome map
-            </button>
-          )}
+        <div style={{ display: "flex", gap: 8 }}>
           <button
-            className="btn"
+            className="btn sm"
             onClick={async () => {
               onState({ ...run, stage: "setup" });
               await api.post(`/runs/${run.id}/back`);
@@ -107,356 +187,170 @@ export function Results({ run, go, onNew, onState }: { run: RunState; go: (p: st
           >
             Change setup
           </button>
-          <button className="btn" onClick={onNew}>
+          <button className="btn sm" onClick={onNew}>
             New run
           </button>
         </div>
       </div>
 
-      <div className="row" style={{ gap: "40px 24px" }}>
-        <section style={{ flex: "5 1 360px", minWidth: 0 }}>
-          <div className="hero">
-            {passRate.toFixed(1)}
-            <span style={{ fontSize: 64 }}>%</span>
-          </div>
-          <p style={{ margin: "12px 0 0", fontSize: 18, lineHeight: 1.45, maxWidth: 380 }}>
-            of {fmt(n.features)} gene calls passed.{" "}
-            {n.review > 0 ? <span className="o-text">{fmt(n.review)} need review.</span> : <span>Nothing needs review.</span>}
+      <div className="col" style={{ gap: 8 }}>
+        <div className="strip" aria-label="Run summary">
+          <span>
+            <b>{passRate.toFixed(1)}%</b>
+            <span className="k">of {fmt(n.features)} gene calls passed</span>
+          </span>
+          <span>
+            <b>{fmt(n.records)}</b>
+            <span className="k">records{n.failed ? ` · ${n.failed} failed` : ""}</span>
+          </span>
+          <span>
+            <b className={n.review ? "o" : ""}>{fmt(n.review)}</b>
+            <span className="k">need review</span>
+          </span>
+          {n.absent > 0 && (
+            <span>
+              <b className="g">{fmt(n.absent)}</b>
+              <span className="k">not in sequence</span>
+            </span>
+          )}
+          {flags.length > 0 && (
+            <button className="btn a sm" style={{ marginLeft: "auto" }} onClick={() => stepFlag(1)} title="Next gene to review (J)">
+              Review next · {nextFlag?.label} in {nextFlag?.record} →
+            </button>
+          )}
+        </div>
+        {(checkLine || n.partial_records > 0) && (
+          <p className="s">
+            {checkLine && (
+              <>
+                <b style={{ color: "var(--ink)" }}>Annotation check:</b> {checkLine}.{" "}
+              </>
+            )}
+            {n.partial_records > 0 && (
+              <>
+                <b style={{ color: "var(--ink)" }}>{fmt(n.partial_records)} partial records</b>: their {fmt(n.absent)} genes outside the sequenced region are left out of the pass rate.
+              </>
+            )}
           </p>
-        </section>
-        <section className="col" style={{ flex: "7 1 420px", gap: 16, alignSelf: "flex-end" }}>
-          <div className="kick">Pass rate by gene{gene ? ` · ${gene} picked` : ""}</div>
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 140, borderBottom: "1px solid var(--ink)" }}>
-            {view.per_gene.map((g: any) => {
-              const rate = g.total ? (100 * g.passed) / g.total : 0;
-              const low = g.total > 0 && rate < 95;
-              return (
-                <button key={g.name} className={`pg${low ? " o" : ""}`} onClick={() => setGene(gene === g.name ? null : g.name)} title={`${g.label}: ${g.passed} of ${g.total} passed`} style={gene && gene !== g.name ? { opacity: 0.4 } : undefined}>
-                  <span style={{ fontSize: 11, ...(low ? { color: "var(--signal-text)", fontWeight: 600 } : {}) }}>{g.total ? Math.floor(rate) : "—"}</span>
-                  <div style={{ height: `${Math.max(2, rate * 0.94)}%` }} />
+        )}
+        {n.failed > 0 && (
+          <Banner tone="e">
+            <b>
+              {n.failed} query record{n.failed > 1 ? "s" : ""} failed
+            </b>{" "}
+            during processing and {n.failed > 1 ? "are" : "is"} left out of the pass rate.{" "}
+            <a href="#errors" onClick={(e) => (e.preventDefault(), setShowErrors(!showErrors))}>
+              {showErrors ? "Hide" : "See"} processing errors
+            </a>
+            {showErrors && (
+              <ul className="mono" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                {view.errors.map((e: any) => (
+                  <li key={e.record}>
+                    {e.record}: {e.error}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Banner>
+        )}
+        {view.several && (
+          <p className="s">
+            {view.references.cards.map((c: any) => `${c.letter} · ${c.label} · ${fmt(c.records)} records`).join("   ")}{" "}
+            <a href="#" onClick={(e) => (e.preventDefault(), setShowRefs(!showRefs))}>
+              {showRefs ? "Hide references" : "References used"}
+            </a>
+          </p>
+        )}
+      </div>
+
+      {view.several && showRefs && <ReferencesUsed refs={view.references} onOpen={(id: string) => select(id, null)} />}
+
+      <div className="tabs" role="tablist">
+        <button className="on" role="tab" aria-selected="true">
+          Genome map
+        </button>
+        <button role="tab" aria-selected="false" onClick={() => go("run/export")}>
+          Export · FASTA / TSV
+        </button>
+      </div>
+
+      <section className="col" style={{ gap: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+          <div className="seg" role="group" aria-label="Show">
+            {[
+              ["all", `All · ${fmt(view.records.length)}`],
+              ["review", `Needs review · ${fmt(counts.review)}`],
+              ["passed", `Passed · ${fmt(counts.passed)}`],
+              ["partial", `Partial · ${fmt(counts.partial)}`],
+              ["failed", `Failed · ${fmt(counts.failed)}`],
+            ]
+              .filter(([k]) => k === "all" || k === "passed" || counts[k as keyof typeof counts] > 0)
+              .map(([k, label]) => (
+                <button key={k} className={health === k ? "on" : ""} aria-pressed={health === k} onClick={() => setHealth(k)}>
+                  {label}
                 </button>
-              );
-            })}
+              ))}
           </div>
-          <div style={{ display: "flex", gap: 6, fontSize: 11, color: "var(--grey)" }}>
-            {view.per_gene.map((g: any) => (
-              <span key={g.name} className="clip" style={{ flex: 1, textAlign: "center", minWidth: 0 }}>
-                {shortGene(g.label)}
-              </span>
-            ))}
-          </div>
+          {view.several && (
+            <select className="inp sm" aria-label="Reference filter" style={{ flex: "0 1 170px" }} value={refFilter} onChange={(e) => setRefFilter(e.target.value)}>
+              <option value="all">All references</option>
+              {view.references.cards.map((c: any) => (
+                <option key={c.letter} value={c.letter}>
+                  {c.letter} · {c.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <select className="inp sm" aria-label="Sort" style={{ flex: "0 1 240px" }} value={sort} onChange={(e) => setSort(e.target.value)}>
+            <option value="review">Sort: needs review first</option>
+            <option value="order">Sort: run order</option>
+            <option value="identity">Sort: lowest identity{focus ? ` (${focus})` : ""} first</option>
+            <option value="coverage">Sort: lowest coverage{focus ? ` (${focus})` : ""} first</option>
+            <option value="length">Sort: shortest record first</option>
+            {view.several && <option value="ref">Sort: by reference</option>}
+          </select>
+          <input className="inp sm" aria-label="Search record ID" placeholder="Search record ID" style={{ flex: "1 1 160px" }} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <span className="s" style={{ marginLeft: "auto" }}>
+            {fmt(records.length)} of {fmt(view.records.length)} records{focus ? ` · column ${focus} picked` : ""}
+          </span>
+        </div>
+        <Matrix
+          genes={view.genes}
+          refId={view.reference?.id ?? ""}
+          refLength={view.reference?.length ?? 0}
+          perGene={view.per_gene}
+          records={records}
+          several={view.several}
+          selected={sel}
+          focus={focus}
+          onSelect={select}
+          onFocus={setFocus}
+        />
+        <MatrixLegend />
+        <p className="s">Click a cell or a record to open it below · a gene name to sort by it and export it · keys ↑ ↓ record, ← → gene, J K next flag.</p>
+      </section>
+
+      {sel.record && (
+        <section className={`sec${view.records.find((r: any) => r.id === sel.record)?.review ? " o" : ""}`} style={{ paddingTop: 14 }}>
+          <RecordPanel
+            key={sel.record}
+            run={run}
+            recordId={sel.record}
+            gene={sel.gene}
+            onPick={(g) => setSel({ record: sel.record, gene: g })}
+            nav={{ index, total: records.length, prev: () => stepRecord(-1), next: () => stepRecord(1) }}
+            onChanged={() => load().catch(() => {})}
+          />
         </section>
-      </div>
-
-      <div className="stat-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-        <div>
-          <div className="big">{fmt(n.records)}</div>
-          <div className="s">records{n.failed ? ` · ${n.failed} failed` : ""}</div>
-        </div>
-        <div>
-          <div className="big">{fmt(n.features)}</div>
-          <div className="s">features{n.absent ? ` · +${fmt(n.absent)} not in sequence` : ""}</div>
-        </div>
-        <div>
-          <div className="big">{fmt(n.passing)}</div>
-          <div className="s">passed</div>
-        </div>
-        <div>
-          <div className={`big${n.review ? " o" : ""}`}>{fmt(n.review)}</div>
-          <div className="s">need review · boundary, coverage or no hit</div>
-        </div>
-      </div>
-
-      {(n.partial_records > 0 || n.checked > 0 || n.failed > 0) && (
-        <div className="row" style={{ gap: "16px 32px" }}>
-          {n.partial_records > 0 && (
-            <Banner tone="k" style={{ flex: "1 1 300px" }}>
-              <b>
-                {fmt(n.partial_records)} of {fmt(n.records)} records are partial
-              </b>
-              : they cover only part of the genome. Their {fmt(n.absent)} genes outside the sequenced region are marked <i>Not in sequence</i> and left out of the pass rate.
-            </Banner>
-          )}
-          {n.checked > 0 && (
-            <Banner tone={n.checked === (n.check_counts.confirmed ?? 0) ? "k" : undefined} style={{ flex: "1 1 300px" }}>
-              <b>Annotation check</b>: {fmt(n.check_counts.confirmed ?? 0)} of {fmt(n.checked)} annotated genes match the reference
-              {Object.entries(n.check_counts)
-                .filter(([k]) => k !== "confirmed")
-                .map(([k, v]) => ` · ${fmt(v as number)} ${k.replace(/_/g, " ")}`)
-                .join("")}
-              .{n.replaced > 0 && ` For ${fmt(n.replaced)} of them tblastn’s placement is used.`}
-            </Banner>
-          )}
-          {n.failed > 0 && (
-            <Banner tone="e" style={{ flex: "1 1 300px" }}>
-              <b>
-                {n.failed} query record{n.failed > 1 ? "s" : ""} failed
-              </b>{" "}
-              during processing and {n.failed > 1 ? "are" : "is"} left out of the pass rate.{" "}
-              <a href="#errors" onClick={(e) => (e.preventDefault(), setShowErrors(!showErrors))}>
-                {showErrors ? "Hide" : "See"} processing errors
-              </a>
-              {showErrors && (
-                <ul className="mono" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
-                  {view.errors.map((e: any) => (
-                    <li key={e.record}>
-                      {e.record}: {e.error}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Banner>
-          )}
-        </div>
       )}
 
-      {view.several && <ReferencesUsed refs={view.references} onOpen={openRecord} />}
-
-      <div className="row" style={{ gap: "40px 24px" }}>
-        <section className="col" style={{ flex: "8 1 520px", gap: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-            <h2 className="h2">Records × genes</h2>
-            <span className="s">{view.several ? "Each row’s letter is the reference it used" : "Click a row or a cell to open it"}</span>
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
-            <input className="inp sm" aria-label="Search record ID" placeholder="Search record ID" style={{ flex: "1 1 180px" }} value={search} onChange={(e) => setSearch(e.target.value)} />
-            <Seg
-              label="Health"
-              value={health}
-              onChange={(v) => {
-                setHealth(v);
-                setLimit(PAGE);
-              }}
-              options={[
-                { value: "all", label: "All" },
-                { value: "review", label: "Review" },
-                { value: "passed", label: "Passed" },
-                { value: "partial", label: "Partial" },
-                { value: "failed", label: "Failed" },
-              ]}
-            />
-            {view.several && (
-              <select className="inp sm" aria-label="Reference filter" style={{ flex: "0 1 160px" }} value={refFilter} onChange={(e) => setRefFilter(e.target.value)}>
-                <option value="all">All references</option>
-                {view.references.cards.map((c: any) => (
-                  <option key={c.letter} value={c.letter}>
-                    {c.letter} · {c.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            <select className="inp sm" aria-label="Sort" style={{ flex: "0 1 230px" }} value={sort} onChange={(e) => setSort(e.target.value)}>
-              <option value="review">Sort: needs review first</option>
-              <option value="order">Sort: file order</option>
-              <option value="identity">Sort: lowest identity{gene ? ` (${gene})` : ""} first</option>
-              <option value="coverage">Sort: lowest coverage{gene ? ` (${gene})` : ""} first</option>
-              <option value="length">Sort: shortest record first</option>
-              {view.several && <option value="ref">Sort: by reference</option>}
-            </select>
-          </div>
-          {records.length === 0 ? (
-            <div className="empty">
-              <span className="h3">No records match this filter</span>
-              <p className="p">Try All, or clear the record search.</p>
-              <button
-                className="btn"
-                style={{ alignSelf: "flex-start" }}
-                onClick={() => {
-                  setSearch("");
-                  setHealth("all");
-                  setRefFilter("all");
-                }}
-              >
-                Clear filters
-              </button>
-            </div>
-          ) : (
-            <div style={{ overflow: "auto", maxHeight: 640 }}>
-              <table className="mx">
-                <thead>
-                  <tr>
-                    <th style={{ width: view.several ? "22%" : "24%", textAlign: "left" }}>Record</th>
-                    {view.several && <th style={{ width: "6%" }}>Ref</th>}
-                    {view.genes.map((g: any) => (
-                      <th key={g.name} title={g.label} style={gene === g.name ? { color: "var(--ink)" } : undefined}>
-                        <button onClick={() => setGene(gene === g.name ? null : g.name)} style={{ all: "unset", cursor: "pointer" }}>
-                          {shortGene(g.label)}
-                        </button>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {records.slice(0, limit).map((r: any) => {
-                    const flagged = r.health === "needs_review" || r.health === "failed" || r.health === "no_genes";
-                    return (
-                      <tr key={r.id} className={`click${flag?.record === r.id ? " sel" : ""}`}>
-                        <th
-                          scope="row"
-                          onClick={() => openRecord(r.id)}
-                          style={{ textAlign: "left", fontWeight: flagged ? 600 : 500, color: flagged ? "var(--signal-text)" : undefined, cursor: "pointer" }}
-                          title={`${HEALTH_LABEL[r.health]}${r.length ? ` · ${fmt(r.length)} bp` : ""}${r.error ? ` · ${r.error}` : ""}`}
-                        >
-                          {r.id}
-                        </th>
-                        {view.several && <td className="rf">{r.ref ?? "—"}</td>}
-                        {r.cells.map((c: any, i: number) => {
-                          const g = view.genes[i];
-                          if (!c) {
-                            return (
-                              <td key={i} className="s" title={`${g.label}: not reported`}>
-                                ·
-                              </td>
-                            );
-                          }
-                          const [mark, status, identity, coverage, from] = c;
-                          const warn = mark === "l" || mark === "n";
-                          return (
-                            <td
-                              key={i}
-                              className={`cell${flag?.record === r.id && flag?.gene === g.name ? " sel" : ""}`}
-                              style={warn ? { fontWeight: 600, color: "var(--signal-text)" } : undefined}
-                              title={`${g.label} · ${statusLabel(status, mark)}${identity != null ? ` · ${identity}% identity` : ""}${coverage != null ? ` · ${coverage}% coverage` : ""}${from ? ` · from reference ${from}` : ""}\n${STATUS_HELP[status] ?? ""}`}
-                              onClick={() => openRecord(r.id, g.name)}
-                            >
-                              <Dot m={mark} />
-                              {mark === "l" && identity != null && status.includes("identity") ? ` ${identity}` : ""}
-                              {from ? <sup className="s"> {from}</sup> : null}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div className="legend">
-            <span>
-              <Dot m="d" /> Direct
-            </span>
-            <span>
-              <Dot m="t" /> Lifted
-            </span>
-            <span>
-              <Dot m="r" /> Rescued / adjusted
-            </span>
-            <span>
-              <Dot m="l" /> Needs review
-            </span>
-            <span>
-              <Dot m="n" /> No hit
-            </span>
-            <span>
-              <Dot m="q" /> Not comparable
-            </span>
-            <span>
-              <Dot m="x" /> Not in sequence
-            </span>
-          </div>
-          <div className="s" style={{ display: "flex", gap: 12, alignItems: "center" }}>
-            {Math.min(limit, records.length)} of {fmt(records.length)} records shown
-            {records.length > limit && (
-              <button className="btn g" onClick={() => setLimit(limit + PAGE * 4)}>
-                Show more
-              </button>
-            )}
-          </div>
-        </section>
-
-        <aside className="col" style={{ flex: "4 1 300px", borderTop: `2px solid ${flag ? "var(--signal)" : "var(--ink)"}`, paddingTop: 14, position: "sticky", top: 90 }}>
-          {flag ? (
-            <>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div className="kick o">
-                  Flag {flagIndex + 1} / {flags.length}
-                </div>
-                <div style={{ display: "flex", gap: 4 }}>
-                  <button className="btn sm" aria-label="Previous flag" disabled={flagIndex === 0} onClick={() => setFlagIndex(flagIndex - 1)}>
-                    ←
-                  </button>
-                  <button className="btn sm" aria-label="Next flag" disabled={flagIndex >= flags.length - 1} onClick={() => setFlagIndex(flagIndex + 1)}>
-                    →
-                  </button>
-                </div>
-              </div>
-              <h3 style={{ margin: 0, font: "700 26px/1.1 'Inter Tight', sans-serif", letterSpacing: "-0.02em" }}>
-                {flag.label}
-                <br />
-                <span style={{ fontSize: 20 }}>{flag.record}</span>
-              </h3>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <span className="pill o">{statusLabel(flag.status, "l")}</span>
-                {flag.approved && <span className="pill f">Approved for export</span>}
-                {flag.excluded && <span className="pill g">Left out of export</span>}
-              </div>
-              <div className="grid2" style={{ gap: 12 }}>
-                <div>
-                  <div className={`big${flag.status.includes("identity") ? " o" : ""}`} style={{ fontSize: 34 }}>
-                    {flag.identity != null ? flag.identity.toFixed(1) : "—"}
-                  </div>
-                  <div className="s">identity % (min {fmt(view.options.min_identity * 100)})</div>
-                </div>
-                <div>
-                  <div className={`big${flag.status.includes("coverage") ? " o" : ""}`} style={{ fontSize: 34 }}>
-                    {flag.coverage != null ? flag.coverage.toFixed(1) : "—"}
-                  </div>
-                  <div className="s">coverage % (min {fmt(view.options.min_coverage * 100)})</div>
-                </div>
-              </div>
-              <p className="p">
-                {flag.source_name ? (
-                  <>
-                    Raw name “{flag.source_name}” → {flag.label} by alias.{" "}
-                  </>
-                ) : (
-                  <>Placed by {flag.method === "tblastn" ? "tblastn" : "the annotation"}. </>
-                )}
-                {flag.start ? `${fmt(flag.start)}–${fmt(flag.end)}, ${fmt(flag.length)} bp.` : "Not placed on the record."}
-                {STATUS_HELP[flag.status] ? ` ${STATUS_HELP[flag.status]}` : ""}
-              </p>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button className={`btn${flag.approved ? "" : " p"}`} disabled={!!busy} onClick={() => flagAction("keep")} title="Approve this gene for FASTA export">
-                  {busy === "keep" ? <Spinner /> : null} {flag.approved ? "Kept · undo" : "Keep"}
-                </button>
-                <button className="btn" disabled={!!busy} onClick={() => flagAction("relift")} title="Place it with tblastn instead">
-                  {busy === "relift" ? <Spinner /> : null} Re-lift
-                </button>
-                <button className="btn g o" disabled={!!busy} onClick={() => flagAction("exclude")}>
-                  {flag.excluded ? "Include again" : "Exclude"}
-                </button>
-              </div>
-              <a
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  openRecord(flag.record, flag.gene);
-                }}
-                style={{ fontSize: 14, fontWeight: 600 }}
-              >
-                Open gene detail →
-              </a>
-              <div className="s">
-                Use <span className="kb">J</span> <span className="kb">K</span> for the next or previous flag.
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="kick">No flags</div>
-              <p className="p">Every gene call passed or is simply not in the sequence. Nothing to review.</p>
-            </>
-          )}
-        </aside>
-      </div>
-
       <footer className="foot">
-        <button className="btn a lg" disabled={!exportGene || !!busy} onClick={exportGeneNow}>
-          Export {exportLabel} → FASTA
+        <button className="btn a" disabled={!exportGene || !!busy} onClick={exportGeneNow}>
+          {busy === "export" ? <Spinner /> : null} Export {exportLabel} → FASTA
         </button>
         <a
           href="#"
-          style={{ fontSize: 14, fontWeight: 600 }}
+          style={{ fontSize: 13, fontWeight: 600 }}
           onClick={(e) => {
             e.preventDefault();
             download(`/runs/${run.id}/export/tsv`);
@@ -464,12 +358,12 @@ export function Results({ run, go, onNew, onState }: { run: RunState; go: (p: st
         >
           TSV report
         </a>
-        <a href="#/run/export" style={{ fontSize: 14, fontWeight: 600 }} onClick={(e) => (e.preventDefault(), go("run/export"))}>
+        <a href="#/run/export" style={{ fontSize: 13, fontWeight: 600 }} onClick={(e) => (e.preventDefault(), go("run/export"))}>
           All export options
         </a>
         <span className="s" style={{ marginLeft: "auto" }}>
           {view.approved > 0 && `${view.approved} approved · `}
-          {n.review > 0 ? `${fmt(n.review)} unreviewed will be left out` : "pick another gene on the bars above"}
+          {n.review > 0 ? `${fmt(n.review)} unreviewed will be left out` : "click a gene name in the matrix header to export another gene"}
         </span>
       </footer>
     </main>

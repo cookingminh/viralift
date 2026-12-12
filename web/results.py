@@ -53,6 +53,22 @@ def mark(lf: LiftedFeature) -> str:
     return "t" if lf.method == "tblastn" else "d"
 
 
+# Same rules as the Streamlit matrix (ui/genome_map.py): hatched cells are genes
+# tblastn put on the record; an orange corner marks a passing gene much shorter
+# than its reference gene.
+SHORT_FRACTION = 0.8
+
+
+def placed_by_tblastn(lf: LiftedFeature) -> bool:
+    return lf.method == "tblastn" and lf.query_start is not None and lf.query_end is not None
+
+
+def is_much_shorter(lf: LiftedFeature, fraction: float = SHORT_FRACTION) -> bool:
+    if None in (lf.query_start, lf.query_end, lf.ref_start, lf.ref_end) or lf.status not in PASS_STATUSES:
+        return False
+    return (lf.query_end - lf.query_start + 1) < fraction * (lf.ref_end - lf.ref_start + 1)
+
+
 def record_placement(features: Sequence[LiftedFeature], ref_strands: Dict[str, str], length: int) -> Tuple[int, bool]:
     """(offset, flipped) lining a record up with its reference (ui/genome_map.py)."""
     placed = [
@@ -289,7 +305,8 @@ def results_view(run: Run) -> Dict[str, Any]:
                 cells.append(None)
                 continue
             cells.append([mark(f), f.status, _pct(f.identity), _pct((f.coverage or 0) * 100 if f.coverage is not None else None),
-                          letters.get(f.reference) if run.several and f.reference and f.reference != own_label else None])
+                          letters.get(f.reference) if run.several and f.reference and f.reference != own_label else None,
+                          1 if placed_by_tblastn(f) else 0, 1 if is_much_shorter(f) else 0])
         extra = [f.name for f in features if f.name not in set(names)]
         for f in features:
             rows_total += 1
@@ -315,6 +332,7 @@ def results_view(run: Run) -> Dict[str, Any]:
                     "key": export_key(rid, f, labels.get(f.name, f.name)),
                 })
         choice = run.reference_choices.get(rid)
+        in_sequence = [f for f in by_name.values() if f.status != NOT_IN_SEQUENCE]
         records.append({
             "id": rid,
             "length": len(record.seq) if record is not None else None,
@@ -323,6 +341,8 @@ def results_view(run: Run) -> Dict[str, Any]:
             "cells": cells,
             "extra": extra,
             "review": sum(1 for f in features if f.status in REVIEW_STATUSES),
+            "passed": sum(1 for f in in_sequence if f.status in PASS_STATUSES),
+            "total": len(in_sequence),
             "error": errors.get(rid),
         })
     for flag in flags:
@@ -337,6 +357,8 @@ def results_view(run: Run) -> Dict[str, Any]:
         "context": run.context_label(),
         "virus": run.virus_name,
         "genes": genes,
+        # The matrix's reference bar: genes are drawn at their start/end on it.
+        "reference": {"id": run.ref_record.id, "length": len(run.ref_record.seq)},
         "records": records,
         "numbers": {
             "records": len(display),
@@ -819,9 +841,9 @@ def export_view(run: Run) -> Dict[str, Any]:
         "left_out": {
             "total": len(left_out),
             "reasons": dict(reasons),
-            "rows": [{"record": rid, "gene": gene, "status": lf.status, "why": text,
+            "rows": [{"record": rid, "gene": gene, "name": lf.name, "kind": kind, "status": lf.status, "why": text,
                       "coverage": _pct(lf.coverage * 100 if lf.coverage is not None else None), "identity": _pct(lf.identity)}
-                     for rid, lf, gene, _, text in left_out[:300]],
+                     for rid, lf, gene, kind, text in left_out[:300]],
         },
         "review_rows": review_rows[:500],
         "review_total": len(review_rows),
