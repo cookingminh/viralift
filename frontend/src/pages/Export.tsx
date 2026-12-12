@@ -2,9 +2,9 @@
 import { useEffect, useState } from "react";
 import { api, download, fmt, pct } from "../api";
 import { useChrome } from "../App";
-import { RefMap } from "../maps";
+import { RecordMap, RefMap, type View } from "../maps";
 import { statusLabel } from "../status";
-import { Check, Dot, Seg, Spinner, Toggle, useAction } from "../ui";
+import { Check, Dot, Meter, Seg, Spinner, Toggle, useAction, useToast } from "../ui";
 import { Loading } from "./Names";
 import type { RunState } from "./Run";
 
@@ -21,6 +21,7 @@ const REASON: Record<string, string> = {
 export function Export({ run, go }: { run: RunState; go: (p: string) => void }) {
   const [view, setView] = useState<any>(null);
   const [limits, setLimits] = useState<{ cov: string; id: string } | null>(null);
+  const [inspect, setInspect] = useState<any>(null);
   const { busy, run: act } = useAction();
   const chrome = useChrome();
   useEffect(() => chrome({ guide: "export" }), [chrome]);
@@ -51,16 +52,15 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
 
   return (
     <main className="wrap">
-      <header className="col" style={{ gap: 10 }}>
-        <div className="s">
-          <a href="#/run/results" onClick={(e) => (e.preventDefault(), go("run/results"))}>
-            Results
-          </a>{" "}
-          / Export
-        </div>
-        <div className="kick">Step 3 of 3 · Results · Export</div>
-        <h1 className="h1">Export</h1>
-      </header>
+      <div className="kick">Step 3 of 3 · Results · Export</div>
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected="false" onClick={() => go("run/results")}>
+          Genome map
+        </button>
+        <button className="on" role="tab" aria-selected="true">
+          Export · FASTA / TSV
+        </button>
+      </div>
 
       <section className="sec">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
@@ -278,16 +278,34 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
                         </tr>
                       </thead>
                       <tbody>
-                        {view.left_out.rows.map((r: any, i: number) => (
-                          <tr key={i}>
-                            <td className="mono">{r.record}</td>
-                            <td>{r.gene}</td>
-                            <td>{r.why}</td>
-                          </tr>
-                        ))}
+                        {view.left_out.rows.map((r: any, i: number) => {
+                          const on = inspect && inspect.record === r.record && inspect.name === r.name;
+                          return (
+                            <tr
+                              key={i}
+                              className={`click${on ? " sel" : ""}`}
+                              tabIndex={0}
+                              aria-expanded={on}
+                              title="Show it on the genome map"
+                              onClick={() => setInspect(on ? null : r)}
+                              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setInspect(on ? null : r))}
+                            >
+                              <td className="mono">{r.record}</td>
+                              <td>{r.gene}</td>
+                              <td>{r.why}</td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
+                  {inspect ? (
+                    <WhyLeftOut key={inspect.record + inspect.name} run={run} row={inspect} settings={view.settings} go={go} onClose={() => setInspect(null)} />
+                  ) : (
+                    <p className="s" style={{ marginTop: 6 }}>
+                      Click a row to see that gene on the genome map, against the reference.
+                    </p>
+                  )}
                   <button className="btn g" style={{ paddingLeft: 0 }} onClick={() => download(`/runs/${run.id}/export/left-out`)}>
                     Download this list (TSV)
                   </button>
@@ -320,5 +338,96 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
         </div>
       </section>
     </main>
+  );
+}
+
+// One left-out gene drawn on its record against the reference, zoomed to the
+// gene, with the numbers that kept it out next to the limits.
+function WhyLeftOut({ run, row, settings, go, onClose }: { run: RunState; row: any; settings: any; go: (p: string) => void; onClose: () => void }) {
+  const [rec, setRec] = useState<any>(null);
+  const [view, setView] = useState<View>(null);
+  const toast = useToast();
+  useEffect(() => {
+    api
+      .get(`/runs/${run.id}/records/${encodeURIComponent(row.record)}`)
+      .then((r: any) => {
+        setRec(r);
+        const f = r.features.find((x: any) => x.name === row.name);
+        const g = r.reference.genes.find((x: any) => x.name === row.name);
+        const a = f?.ref_start ?? g?.start;
+        const b = f?.ref_end ?? g?.end;
+        if (a && b) {
+          const pad = Math.max(400, (b - a) * 0.8);
+          setView({ a: Math.max(1, a - pad), b: Math.min(r.reference.length, b + pad) });
+        }
+      })
+      .catch((e) => toast(e.message, "e"));
+  }, [run.id, row.record, row.name, toast]);
+  const f = rec?.features.find((x: any) => x.name === row.name);
+  const g = rec?.reference.genes.find((x: any) => x.name === row.name);
+  const len = f?.start && f?.end ? Math.abs(f.end - f.start) + 1 : null;
+  const refLen = g ? g.end - g.start + 1 : null;
+  const minCov = Math.round((settings.min_coverage ?? 0) * 100);
+  const minId = settings.min_identity ?? 0;
+  return (
+    <div className="col" style={{ gap: 10, borderTop: "2px solid var(--signal)", paddingTop: 10, marginTop: 10 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <b>
+          {row.gene} · <span className="mono">{row.record}</span>
+        </b>
+        <button className="btn g" style={{ padding: 0, minHeight: 0 }} onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <p className="p">{row.why}.</p>
+      {!rec ? (
+        <p className="s">
+          <Spinner /> Drawing the record…
+        </p>
+      ) : (
+        <>
+          <RecordMap
+            refLabel={rec.reference.label}
+            refLength={rec.reference.length}
+            refGenes={rec.reference.genes}
+            recordId={row.record}
+            recordLength={rec.length}
+            features={rec.features}
+            placement={rec.placement}
+            aligned
+            selected={row.name}
+            view={view}
+            setView={setView}
+            W={640}
+            hatchId="hx-why"
+          />
+          <div className="grid2" style={{ gap: 14 }}>
+            <div className="col" style={{ gap: 4 }}>
+              <span className="lbl">
+                Identity {pct(f?.identity ?? row.identity)} · limit {fmt(minId)}%
+              </span>
+              <Meter value={f?.identity ?? row.identity} cutoff={minId} warn={row.kind === "identity"} />
+            </div>
+            <div className="col" style={{ gap: 4 }}>
+              <span className="lbl">
+                Coverage {pct(f?.coverage ?? row.coverage)} · limit {fmt(minCov)}%
+              </span>
+              <Meter value={f?.coverage ?? row.coverage} cutoff={minCov} warn={row.kind === "coverage"} />
+            </div>
+          </div>
+          <p className="s">
+            {len && refLen
+              ? `On the record ${fmt(len)} nt, the reference gene ${fmt(refLen)} nt (${Math.round((100 * len) / refLen)}%).`
+              : f && f.start == null
+                ? "Not placed on the record: no gene is drawn for it on the lower track."
+                : ""}{" "}
+            Drag the map to pan, Ctrl + scroll to zoom.
+          </p>
+          <a href={`#/run/results/${encodeURIComponent(row.record)}/${encodeURIComponent(row.name)}`} onClick={(e) => (e.preventDefault(), go(`run/results/${encodeURIComponent(row.record)}/${encodeURIComponent(row.name)}`))} style={{ fontSize: 13, fontWeight: 600 }}>
+            Open in Genome map →
+          </a>
+        </>
+      )}
+    </div>
   );
 }
