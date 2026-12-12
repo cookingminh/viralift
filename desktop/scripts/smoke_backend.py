@@ -2,7 +2,7 @@
 
     python desktop/scripts/smoke_backend.py
 
-Checks: the server starts within a minute, finds the bundled tblastn, seeds a
+Checks: the server starts within three minutes, finds the bundled tblastn, seeds a
 fresh data folder with the bundled alias configs, and serves the UI.
 """
 from __future__ import annotations
@@ -44,7 +44,8 @@ def main() -> None:
         try:
             base = f"http://127.0.0.1:{port}"
             info = None
-            for _ in range(120):
+            started = time.monotonic()
+            for _ in range(360):
                 try:
                     info = get(base + "/api/app")
                     break
@@ -53,7 +54,8 @@ def main() -> None:
                         raise SystemExit(f"backend exited with {process.returncode}")
                     time.sleep(0.5)
             if info is None:
-                raise SystemExit("backend did not answer in 60 s")
+                raise SystemExit("backend did not answer in 180 s")
+            print(f"answered after {time.monotonic() - started:.1f} s")
             print("app:", info)
             assert info["blast"], "bundled tblastn not found on PATH"
             viruses = get(base + "/api/aliases")

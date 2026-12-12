@@ -27,16 +27,53 @@ def _free_port(host: str, preferred: int) -> int:
         return sock.getsockname()[1]
 
 
+def _windows_stdin_pipe_handle():
+    """The Win32 handle of stdin when it is an anonymous pipe, else None."""
+    try:
+        import ctypes
+        import msvcrt
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+        FILE_TYPE_PIPE = 3
+        if ctypes.windll.kernel32.GetFileType(ctypes.c_void_p(handle)) == FILE_TYPE_PIPE:
+            return handle
+    except Exception:
+        pass
+    return None
+
+
 def _exit_when_stdin_closes() -> None:
-    """The desktop app holds our stdin open; EOF means it quit or crashed."""
-    def watch() -> None:
+    """The desktop app holds our stdin open; EOF means it quit or crashed.
+
+    On Windows a thread blocked in ReadFile on a synchronous pipe stalls other
+    threads that touch the same handle, so there the pipe is polled with
+    PeekNamedPipe instead of read; it fails once the writing end is gone.
+    """
+    handle = _windows_stdin_pipe_handle() if os.name == "nt" else None
+
+    def watch_blocking() -> None:
         try:
             while sys.stdin.read(1024):
                 pass
         except Exception:
             pass
         os._exit(0)
-    threading.Thread(target=watch, name="viralift-parent-watch", daemon=True).start()
+
+    def watch_windows_pipe() -> None:
+        import ctypes
+        import time
+        from ctypes import wintypes
+        peek = ctypes.windll.kernel32.PeekNamedPipe
+        fd = sys.stdin.fileno()
+        while True:
+            available = wintypes.DWORD(0)
+            if not peek(ctypes.c_void_p(handle), None, 0, None, ctypes.byref(available), None):
+                os._exit(0)                     # broken pipe: the app is gone
+            if available.value:
+                os.read(fd, available.value)    # never blocks: the bytes are there
+            time.sleep(0.5)
+
+    target = watch_windows_pipe if handle is not None else watch_blocking
+    threading.Thread(target=target, name="viralift-parent-watch", daemon=True).start()
 
 
 def main(argv=None) -> None:
