@@ -13,11 +13,12 @@ from gbcrawler import fetch as fetch_mod
 from gbcrawler import split as split_mod
 from ui.components import _card, _render_page_intro, _render_section_title, _render_stats
 from ui.guide import _open_guide
+from app.src.paths import OUTPUT_DIR
 from ui.state import REGISTRY_PATH, ROOT
 
 
-DEFAULT_OUT_DIR = ROOT / "output" / "gbcrawler"
-DEFAULT_LEDGER = ROOT / "output" / "gbcrawler_ledger.txt"
+DEFAULT_OUT_DIR = OUTPUT_DIR / "gbcrawler"
+DEFAULT_LEDGER = OUTPUT_DIR / "gbcrawler_ledger.txt"
 
 
 FALLBACK_VIRUSES = {

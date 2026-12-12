@@ -12,7 +12,7 @@ from typing import Dict, Iterable, List, Optional, Sequence
 from Bio.SeqRecord import SeqRecord
 
 from app.src.lifting.base import LiftedFeature
-from ui.state import CONFIG_DIR
+from app.src.paths import CONFIG_DIR
 
 SETTINGS_FILE = CONFIG_DIR / "export_settings.json"
 

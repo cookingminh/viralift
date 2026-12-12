@@ -9,7 +9,9 @@ from Bio.SeqRecord import SeqRecord
 # in-repo and after `pip install` (config/*.json is shipped as package data).
 # alias_registry.py lives at app/src/alias/ → parents[2] is the `app` package.
 PACKAGE_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
-DEFAULT_REGISTRY_PATH = PACKAGE_CONFIG_DIR / "virus_alias_registry.json"
+# The registry in use: app/config in a repo checkout, or the per-user data
+# folder when VIRALIFT_DATA_DIR is set (app/src/paths.py).
+from app.src.paths import REGISTRY_PATH as DEFAULT_REGISTRY_PATH  # noqa: E402
 
 
 """
@@ -174,9 +176,13 @@ def _resolve_alias_config(alias_config: str, registry_path: Path) -> Path:
     if raw.is_absolute():
         return raw
 
+    # Next to the registry first: with a per-user data folder the registry and
+    # its configs live there, and a cwd-relative "app/config/x.json" must not
+    # silently pick the app's bundled copy instead of the user's edited one.
+    # In a repo checkout both are the same file.
     candidates = [
-        raw,                                  # cwd-relative (repo / UI)
         registry_path.parent / raw.name,      # next to the registry file
+        raw,                                  # cwd-relative (repo / UI)
         PACKAGE_CONFIG_DIR / raw.name,        # packaged config dir
     ]
     for candidate in candidates:

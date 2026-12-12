@@ -7,10 +7,9 @@ from app.src.lifting.base import PASS_STATUSES, STATUS_META
 ROOT = Path(__file__).parent.parent
 
 
-REGISTRY_PATH  = ROOT / "app/config/virus_alias_registry.json"
-
-
-CONFIG_DIR = ROOT / "app/config"
+# app/config in a repo checkout; the per-user data folder when
+# VIRALIFT_DATA_DIR is set (app/src/paths.py).
+from app.src.paths import CONFIG_DIR, REGISTRY_PATH  # noqa: E402
 
 
 GOOD_STATUSES = set(PASS_STATUSES)
