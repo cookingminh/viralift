@@ -152,6 +152,28 @@ fn unique(path: PathBuf) -> PathBuf {
 /// Check for updates). The navigation is cancelled and handled natively, so
 /// the page needs no access to the Tauri API.
 const UPDATE_PATH: &str = "/__desktop/check-update";
+/// Settings → Files → Open folder: shows the data folder in Finder / Explorer.
+const OPEN_DATA_PATH: &str = "/__desktop/open-data-folder";
+
+/// The engine's per-user data folder (app/src/paths.py default_user_data_dir):
+/// ~/Library/Application Support/ViraLift, %APPDATA%\ViraLift, ~/.local/share/viralift.
+fn data_folder(app: &AppHandle) -> Option<PathBuf> {
+    let base = app.path().data_dir().ok()?;
+    Some(base.join(if cfg!(any(target_os = "macos", windows)) { "ViraLift" } else { "viralift" }))
+}
+
+fn open_data_folder(app: &AppHandle) {
+    let Some(dir) = data_folder(app) else { return };
+    let _ = fs::create_dir_all(&dir);
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = Command::new(opener).arg(&dir).spawn();
+}
 
 fn info_dialog(app: &AppHandle, title: &str, message: String, kind: MessageDialogKind) {
     app.dialog().message(message).title(title).kind(kind).show(|_| {});
@@ -252,6 +274,10 @@ pub fn run() {
                     let local = matches!(url.host_str(), Some("127.0.0.1") | Some("localhost"));
                     if local && url.path() == UPDATE_PATH {
                         check_for_update(nav_handle.clone(), true);
+                        return false;
+                    }
+                    if local && url.path() == OPEN_DATA_PATH {
+                        open_data_folder(&nav_handle);
                         return false;
                     }
                     true

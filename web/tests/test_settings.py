@@ -69,3 +69,21 @@ def test_update_check(monkeypatch):
     _answer(monkeypatch, error=urllib.error.HTTPError("u", 404, "nf", {}, None))
     out = settings.check_update("0.4.0")
     assert out["available"] is False and "error" not in out
+
+
+def test_key_test_uses_the_typed_key_and_reads_errors(store, monkeypatch):
+    seen = {}
+
+    def fake(request, timeout=0):
+        seen["url"], seen["auth"] = request.full_url, request.headers.get("Authorization")
+        if "bad" in (seen["auth"] or seen["url"]):
+            raise urllib.error.HTTPError(request.full_url, 401, "no", {}, io.BytesIO(b'{"error": {"message": "Incorrect API key"}}'))
+        return io.BytesIO(b'{"id": "gpt-5.4-mini"}')
+
+    monkeypatch.setattr(settings.urllib.request, "urlopen", fake)
+    out = settings.test_key({"service": "openai", "key": "sk-good-123456"})
+    assert out["ok"] and seen["auth"] == "Bearer sk-good-123456" and seen["url"].endswith("/v1/models/gpt-5.4-mini")
+    assert settings.test_key({"service": "openai", "key": "sk-bad-123456"}) == {"ok": False, "message": "OpenAI rejected the key."}
+    assert settings.test_key({"service": "ncbi"})["message"] == "No API key to test."
+    settings.update({"ncbi_api_key": "saved-key-1234"})
+    assert settings.test_key({"service": "ncbi"})["ok"] and "api_key=saved-key-1234" in seen["url"]

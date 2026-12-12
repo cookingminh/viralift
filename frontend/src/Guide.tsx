@@ -58,6 +58,7 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
     body: [
       "NCBI: email (required) and API key (optional), used by the Data crawler.",
       "LLM alias review: needs an OpenAI API key. Only uncertain names are sent.",
+      "Test checks a key, typed or saved. Text fields save when you leave them.",
       "API keys are stored locally, readable only by your user account.",
     ],
   },

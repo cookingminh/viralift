@@ -1,9 +1,10 @@
-// Settings: the NCBI email and API key (Data crawler), the optional LLM alias
-// review, updates, and where ViraLift keeps its files.
-import { ReactNode, useEffect, useState } from "react";
+// Settings: NCBI (Data crawler), the optional LLM alias review, updates and
+// where ViraLift keeps its files. Text fields save when they lose focus; an
+// API key is saved with the button next to it.
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useAppInfo, useChrome } from "../App";
-import { Spinner, Toggle, useAction } from "../ui";
+import { Spinner, Toggle, useAction, useToast } from "../ui";
 
 type Secret = { set: boolean; source: "settings" | "environment" | null; last4: string };
 type SettingsView = {
@@ -15,243 +16,349 @@ type SettingsView = {
   llm_model: string;
 };
 type UpdateCheck = { current: string; latest: string | null; available: boolean; url: string; notes?: string; published?: string; error?: string };
+type TestResult = { ok: boolean; message: string };
+
+const MODELS = ["gpt-5.4-mini", "gpt-5.4"];
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export function Settings() {
   const chrome = useChrome();
+  const info = useAppInfo();
   useEffect(() => chrome({ guide: "settings" }), [chrome]);
   const [view, setView] = useState<SettingsView | null>(null);
   useEffect(() => {
     api.get<SettingsView>("/settings").then(setView);
   }, []);
+  const save = async (body: Record<string, unknown>) => {
+    const out = await api.put<SettingsView>("/settings", body);
+    setView(out);
+    return out;
+  };
 
   return (
     <main className="wrap">
       <header className="col" style={{ gap: 6 }}>
-        <div className="kick">Settings</div>
-        <h1 className="h1">App settings</h1>
+        <div className="kick">ViraLift {info?.version ?? ""}</div>
+        <h1 className="h1">Settings</h1>
       </header>
       {view && (
         <div className="settings">
-          <NcbiSection view={view} onSaved={setView} />
-          <LlmSection view={view} onSaved={setView} />
-          <UpdateSection />
-          <FilesSection view={view} />
+          <Ncbi view={view} save={save} />
+          <Llm view={view} save={save} />
+          <Updates />
+          <Files view={view} />
         </div>
       )}
     </main>
   );
 }
 
-function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
+function Row({ title, desc, aside, children }: { title: string; desc?: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="sec">
-      <div className="sec-head">
-        <h2 className="h2">{title}</h2>
-        {note && <span className="s">{note}</span>}
+    <section className="set-row">
+      <div className="set-label">
+        <div className="set-title">
+          <h2 className="h2">{title}</h2>
+          {aside}
+        </div>
+        {desc && <p className="s">{desc}</p>}
       </div>
-      {children}
+      <div className="set-body">{children}</div>
     </section>
   );
 }
 
-/** A saved key is never shown: only whether it is set, where from, and its last
- * four characters. Replace opens an empty field; Remove deletes the saved one. */
-function SecretField(props: { id: string; label: string; secret: Secret; value: string | undefined; onChange: (v: string | undefined) => void; onRemove: () => void; placeholder?: string }) {
-  const { id, label, secret, value, onChange, onRemove } = props;
-  const editing = value !== undefined || !secret.set;
+/** "✓ Saved" for a moment after a field saves. */
+function useSaved(): [boolean, () => void] {
+  const [on, setOn] = useState(false);
+  const timer = useRef<number>();
+  return [
+    on,
+    () => {
+      setOn(true);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setOn(false), 1800);
+    },
+  ];
+}
+
+function Saved({ on }: { on: boolean }) {
+  return <span className={`saved${on ? " on" : ""}`}>✓ Saved</span>;
+}
+
+/** A text field that saves when it loses focus or on Enter. */
+function AutoField(props: { id: string; label: string; value: string; placeholder?: string; type?: string; mono?: boolean; validate?: (v: string) => string | null; onSave: (v: string) => Promise<unknown> }) {
+  const [value, setValue] = useState(props.value);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, flash] = useSaved();
+  useEffect(() => setValue(props.value), [props.value]);
+  const commit = async () => {
+    const v = value.trim();
+    if (v === props.value) return setError(null);
+    const problem = props.validate?.(v) ?? null;
+    setError(problem);
+    if (problem) return;
+    try {
+      await props.onSave(v);
+      flash();
+    } catch (e: any) {
+      setError(e?.message || String(e));
+    }
+  };
   return (
     <div className="fld">
-      <label htmlFor={id}>{label}</label>
-      {editing ? (
-        <div className="row" style={{ gap: 10 }}>
-          <input id={id} className="inp" style={{ flex: 1 }} type="password" autoComplete="off" spellCheck={false} value={value ?? ""} placeholder={props.placeholder} onChange={(e) => onChange(e.target.value)} />
-          {secret.set && (
-            <button className="btn g" onClick={() => onChange(undefined)}>
-              Cancel
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="secret">
-          <span className="mono">•••• {secret.last4}</span>
-          <span className="s">{secret.source === "environment" ? "from the environment (.env)" : "saved"}</span>
-          <button className="btn g" onClick={() => onChange("")}>
-            Replace
-          </button>
-          {secret.source === "settings" && (
-            <button className="btn g quiet-danger" onClick={onRemove}>
-              Remove
-            </button>
-          )}
-        </div>
-      )}
+      <label htmlFor={props.id}>
+        {props.label} <Saved on={saved} />
+      </label>
+      <input
+        id={props.id}
+        className={`inp${props.mono ? " mono" : ""}${error ? " bad" : ""}`}
+        type={props.type ?? "text"}
+        value={value}
+        placeholder={props.placeholder}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+      />
+      {error && <span className="o-text" style={{ fontSize: 12.5 }}>{error}</span>}
     </div>
   );
 }
 
-function SaveRow({ dirty, busy, onSave }: { dirty: boolean; busy: boolean; onSave: () => void }) {
-  return (
-    dirty ? (
-      <div className="row" style={{ gap: 12 }}>
-        <button className="btn p" onClick={onSave} disabled={busy}>
-          {busy ? <Spinner /> : null} Save
-        </button>
-      </div>
-    ) : null
-  );
-}
-
-function NcbiSection({ view, onSaved }: { view: SettingsView; onSaved: (v: SettingsView) => void }) {
-  const [email, setEmail] = useState(view.ncbi_email);
-  const [key, setKey] = useState<string | undefined>(undefined);
+/** An API key. A saved one shows as a locked field with its last four
+ * characters; Replace opens an empty field with Save next to it. Test checks
+ * the typed key, or the saved one. */
+function KeyField(props: { id: string; label: string; secret: Secret; placeholder?: string; service: "ncbi" | "openai"; model?: string; onSave: (key: string) => Promise<unknown>; onRemove: () => Promise<unknown> }) {
+  const { secret } = props;
+  const [editing, setEditing] = useState(!secret.set);
+  const [value, setValue] = useState("");
+  const [test, setTest] = useState<TestResult | null>(null);
+  const [saved, flash] = useSaved();
   const { busy, run } = useAction();
-  const dirty = email.trim() !== view.ncbi_email || (key !== undefined && key.trim() !== "");
+  useEffect(() => {
+    if (!secret.set) setEditing(true);
+  }, [secret.set]);
   const save = () =>
-    run(
-      "save",
-      async () => {
-        const out = await api.put<SettingsView>("/settings", { ncbi_email: email, ...(key?.trim() ? { ncbi_api_key: key } : {}) });
-        onSaved(out);
-        setEmail(out.ncbi_email);
-        setKey(undefined);
-      },
-      "NCBI settings saved",
-    );
-  const remove = () =>
-    run("remove", async () => {
-      onSaved(await api.put<SettingsView>("/settings", { ncbi_api_key: "" }));
-      setKey(undefined);
-    }, "API key removed");
+    run("save", async () => {
+      await props.onSave(value.trim());
+      setValue("");
+      setEditing(false);
+      flash();
+    });
+  const doTest = () =>
+    run("test", async () => {
+      setTest(null);
+      setTest(await api.post<TestResult>("/settings/test", { service: props.service, key: editing ? value.trim() : "", model: props.model }));
+    });
+  const canTest = editing ? !!value.trim() : secret.set;
   return (
-    <Section title="NCBI" note="Used by the Data crawler">
-      <div className="settings-fields">
-        <div className="fld">
-          <label htmlFor="ncbi-email">Email · required by NCBI</label>
-          <input id="ncbi-email" className="inp" type="email" value={email} placeholder="you@example.org" onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && dirty && save()} />
-        </div>
-        <SecretField id="ncbi-key" label="API key · optional" secret={view.ncbi_api_key} value={key} onChange={setKey} onRemove={remove} />
+    <div className="fld">
+      <label htmlFor={props.id}>
+        {props.label} <Saved on={saved} />
+      </label>
+      <div className="key-row">
+        {editing ? (
+          <input
+            id={props.id}
+            className="inp mono"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={value}
+            placeholder={props.placeholder}
+            onChange={(e) => (setValue(e.target.value), setTest(null))}
+            onKeyDown={(e) => e.key === "Enter" && value.trim() && save()}
+          />
+        ) : (
+          <div className="inp mono locked" id={props.id} aria-label={`${props.label}, saved, ends in ${secret.last4}`}>
+            ••••••••{secret.last4}
+            {secret.source === "environment" && <span className="s"> · from .env</span>}
+          </div>
+        )}
+        {editing && value.trim() && (
+          <button className="btn p" disabled={busy === "save"} onClick={save}>
+            {busy === "save" ? <Spinner /> : null} Save
+          </button>
+        )}
+        {canTest && (
+          <button className="btn" disabled={busy === "test"} onClick={doTest}>
+            {busy === "test" ? <Spinner /> : null} Test
+          </button>
+        )}
+        {!editing && (
+          <button className="btn g" onClick={() => (setEditing(true), setTest(null))}>
+            Replace
+          </button>
+        )}
+        {editing && secret.set && (
+          <button className="btn g" onClick={() => (setEditing(false), setValue(""), setTest(null))}>
+            Cancel
+          </button>
+        )}
+        {!editing && secret.source === "settings" && (
+          <button className="btn g quiet-danger" onClick={() => run("remove", props.onRemove)}>
+            Remove
+          </button>
+        )}
       </div>
-      <p className="s">
-        An API key allows faster downloads. Create one in{" "}
-        <a href="https://account.ncbi.nlm.nih.gov/settings/" target="_blank" rel="noreferrer">
-          NCBI account settings
-        </a>
-        .
-      </p>
-      <SaveRow dirty={dirty} busy={busy === "save"} onSave={save} />
-    </Section>
+      {test && <span className={test.ok ? "ok-text" : "o-text"} style={{ fontSize: 12.5 }}>{(test.ok ? "✓ " : "✗ ") + test.message}</span>}
+    </div>
   );
 }
 
-function LlmSection({ view, onSaved }: { view: SettingsView; onSaved: (v: SettingsView) => void }) {
-  const [key, setKey] = useState<string | undefined>(undefined);
-  const [model, setModel] = useState(view.llm_model);
-  const { busy, run } = useAction();
-  const dirty = model.trim() !== view.llm_model || (key !== undefined && key.trim() !== "");
-  const put = (body: Record<string, unknown>, done: string) =>
-    run(
-      "save",
-      async () => {
-        const out = await api.put<SettingsView>("/settings", body);
-        onSaved(out);
-        setModel(out.llm_model);
-        setKey(undefined);
-      },
-      done,
-    );
-  const ready = view.llm_enabled && view.openai_api_key.set;
+function Ncbi({ view, save }: { view: SettingsView; save: (b: Record<string, unknown>) => Promise<SettingsView> }) {
   return (
-    <Section title="LLM alias review" note={ready ? "On" : view.llm_enabled ? "On · needs an API key" : "Off"}>
-      <Toggle
-        on={view.llm_enabled}
-        onChange={(v) => put({ llm_enabled: v }, v ? "LLM review turned on" : "LLM review turned off")}
-        title="Review uncertain names with an LLM"
-        help="Adds Suggest with LLM to the Names step. Sequences are never sent."
+    <Row
+      title="NCBI"
+      desc={
+        <>
+          Used by the Data crawler. An API key allows faster downloads:{" "}
+          <a href="https://account.ncbi.nlm.nih.gov/settings/" target="_blank" rel="noreferrer">
+            create one
+          </a>
+          .
+        </>
+      }
+    >
+      <AutoField
+        id="ncbi-email"
+        label="Email"
+        type="email"
+        value={view.ncbi_email}
+        placeholder="you@example.org"
+        validate={(v) => (v && !EMAIL.test(v) ? "Not a valid email address." : null)}
+        onSave={(v) => save({ ncbi_email: v })}
       />
-      <div className="settings-fields">
-        <SecretField id="openai-key" label="OpenAI API key" secret={view.openai_api_key} value={key} onChange={setKey} onRemove={() => put({ openai_api_key: "" }, "API key removed")} placeholder="sk-…" />
+      <KeyField id="ncbi-key" label="API key · optional" service="ncbi" secret={view.ncbi_api_key} onSave={(k) => save({ ncbi_api_key: k })} onRemove={() => save({ ncbi_api_key: "" })} />
+    </Row>
+  );
+}
+
+function Llm({ view, save }: { view: SettingsView; save: (b: Record<string, unknown>) => Promise<SettingsView> }) {
+  const toast = useToast();
+  const state = !view.llm_enabled ? "off" : view.openai_api_key.set ? "on" : "key";
+  const custom = !MODELS.includes(view.llm_model);
+  const [customModel, setCustomModel] = useState(custom);
+  return (
+    <Row
+      title="LLM alias review"
+      aside={<span className={`tag ${state}`}>{state === "on" ? "On" : state === "off" ? "Off" : "Needs API key"}</span>}
+      desc="Adds Suggest with LLM to the Names step. Only uncertain names are sent, never sequences."
+    >
+      <Toggle on={view.llm_enabled} onChange={(v) => save({ llm_enabled: v }).catch((e) => toast(e.message, "e"))} title="Enable LLM review" />
+      <div className={`set-dim${view.llm_enabled ? "" : " off"}`}>
+        <KeyField id="openai-key" label="OpenAI API key" service="openai" model={view.llm_model} placeholder="sk-…" secret={view.openai_api_key} onSave={(k) => save({ openai_api_key: k })} onRemove={() => save({ openai_api_key: "" })} />
         <div className="fld">
           <label htmlFor="llm-model">Model</label>
-          <input id="llm-model" className="inp mono" value={model} onChange={(e) => setModel(e.target.value)} />
+          <select
+            id="llm-model"
+            className="inp"
+            value={customModel ? "__custom__" : view.llm_model}
+            onChange={(e) => {
+              if (e.target.value === "__custom__") return setCustomModel(true);
+              setCustomModel(false);
+              save({ llm_model: e.target.value }).catch((err) => toast(err.message, "e"));
+            }}
+          >
+            {MODELS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+            <option value="__custom__">Custom…</option>
+          </select>
         </div>
+        {customModel && <AutoField id="llm-model-custom" label="Custom model" mono value={custom ? view.llm_model : ""} placeholder="model name" onSave={(v) => save({ llm_model: v })} />}
       </div>
-      <SaveRow dirty={dirty} busy={busy === "save"} onSave={() => put({ llm_model: model, ...(key?.trim() ? { openai_api_key: key } : {}) }, "LLM settings saved")} />
-    </Section>
+    </Row>
   );
 }
 
-function UpdateSection() {
+function Updates() {
   const info = useAppInfo();
-  const [check, setCheck] = useState<UpdateCheck | null>(null);
+  const [check, setCheck] = useState<(UpdateCheck & { at: Date }) | null>(null);
   const { busy, run } = useAction();
   const desktop = !!info?.desktop;
   const doCheck = () =>
     run("check", async () => {
       setCheck(null);
-      setCheck(await api.get<UpdateCheck>("/update"));
+      setCheck({ ...(await api.get<UpdateCheck>("/update")), at: new Date() });
     });
-  // The desktop app intercepts this address and runs its own updater: it
-  // downloads, verifies the signature, installs and restarts.
-  const install = () => {
-    window.location.href = "/__desktop/check-update";
-  };
+  const time = check?.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return (
-    <Section title="Updates" note={desktop ? "Also checked at launch" : undefined}>
-      <p className="p" style={{ margin: 0 }}>
-        <b>ViraLift {info?.version ?? ""}</b> <span className="s">· {desktop ? "desktop app" : "web app"}</span>
-      </p>
-      <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+    <Row title="Updates" desc={desktop ? "Also checked at launch." : undefined}>
+      <div className="row" style={{ gap: 14, alignItems: "center" }}>
         <button className="btn" onClick={doCheck} disabled={busy === "check"}>
           {busy === "check" ? <Spinner /> : null} Check for updates
         </button>
-        {check && !check.error && !check.available && <span className="p ok-text">✓ ViraLift is up to date</span>}
-        {check?.error && <span className="s">{check.error}</span>}
+        {check && !check.error && !check.available && (
+          <span className="p">
+            <span className="ok-text">✓ ViraLift is up to date</span> <span className="s">· checked {time}</span>
+          </span>
+        )}
+        {check?.error && <span className="o-text" style={{ fontSize: 13 }}>{check.error}</span>}
       </div>
       {check?.available && (
         <div className="update-box">
           <p className="p" style={{ margin: 0 }}>
-            <b>ViraLift {check.latest}</b> is out{check.published ? ` (${check.published.slice(0, 10)})` : ""}.
+            <b>ViraLift {check.latest}</b> is available{check.published ? ` · ${check.published.slice(0, 10)}` : ""}.{" "}
+            <a href={check.url} target="_blank" rel="noreferrer">
+              Release notes
+            </a>
           </p>
-          {check.notes && <p className="s" style={{ whiteSpace: "pre-line", margin: 0 }}>{check.notes}</p>}
           {desktop ? (
-            <div className="row" style={{ gap: 12 }}>
-              <button className="btn a" onClick={install}>
-                Install update…
+            <div className="row" style={{ gap: 12, alignItems: "center" }}>
+              <button className="btn a" onClick={() => (window.location.href = "/__desktop/check-update")}>
+                Install update
               </button>
               <span className="s">ViraLift restarts after installing.</span>
             </div>
           ) : (
             <p className="s" style={{ margin: 0 }}>
-              Download the app from the{" "}
-              <a href={check.url} target="_blank" rel="noreferrer">
-                release page
-              </a>
-              , or update a source checkout with <span className="mono">git pull</span> and rebuild the UI.
+              Update with <span className="mono">git pull</span>, then rebuild the UI.
             </p>
           )}
         </div>
       )}
-    </Section>
+    </Row>
   );
 }
 
-function FilesSection({ view }: { view: SettingsView }) {
+function Files({ view }: { view: SettingsView }) {
   const info = useAppInfo();
+  const toast = useToast();
+  const copy = (text: string) =>
+    navigator.clipboard
+      .writeText(text)
+      .then(() => toast("Path copied"))
+      .catch(() => toast("Could not copy the path", "e"));
+  const rows: [string, string | null | undefined][] = [
+    ["Data folder", info?.data_dir],
+    ["Alias registry", info?.registry],
+    ["Settings file", view.path],
+  ];
   return (
-    <Section title="Files">
-      <dl className="kv">
-        {info?.data_dir && (
-          <>
-            <dt>Data folder</dt>
-            <dd className="mono">{info.data_dir}</dd>
-          </>
-        )}
-        <dt>Alias registry</dt>
-        <dd className="mono">{info?.registry}</dd>
-        <dt>Settings file</dt>
-        <dd className="mono">{view.path}</dd>
-      </dl>
-      <p className="s">Kept across updates. API keys are readable only by your user account.</p>
-    </Section>
+    <Row title="Files" desc="Kept across updates. API keys are readable only by your user account.">
+      <div className="paths">
+        {rows
+          .filter(([, p]) => p)
+          .map(([label, p]) => (
+            <div key={label} className="path-row">
+              <span className="lbl">{label}</span>
+              <span className="mono">{p}</span>
+              <span className="path-actions">
+                {label === "Data folder" && info?.desktop && (
+                  <button className="btn g" onClick={() => (window.location.href = "/__desktop/open-data-folder")}>
+                    Open
+                  </button>
+                )}
+                <button className="btn g" onClick={() => copy(p!)}>
+                  Copy
+                </button>
+              </span>
+            </div>
+          ))}
+      </div>
+    </Row>
   );
 }

@@ -82,6 +82,11 @@ def put_settings(body: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
     return app_settings.update(body)
 
 
+@app.post("/api/settings/test")
+def test_settings_key(body: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
+    return app_settings.test_key(body)
+
+
 @app.get("/api/update")
 def update_check() -> Dict[str, Any]:
     return app_settings.check_update(_version())
