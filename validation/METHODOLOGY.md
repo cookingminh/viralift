@@ -37,6 +37,56 @@ tool-comparison notebooks.
 
 ---
 
+## 0.1 Why the method transfers to a virus it has not seen
+
+Each virus added here is evaluated on whatever GenBank happens to hold, and for some that is
+little: of the 730 near-complete JEV genomes on NCBI, only 44 (6%) carry a full mature-peptide
+annotation, so 44 is not a sample drawn from a larger set — it is the whole evaluable
+population. A number from so few records carries the weight of a claim about the virus only if
+the claim is also argued from the method. The argument has three parts, each of which the run
+output can check.
+
+**(a) The engine holds no knowledge of any particular virus.** Principle 0.3 above is a design
+rule, and it is testable: searching the lifting path (`app/src/lifting/`,
+`app/src/features/`, `app/src/pipeline.py`) for virus names or gene names returns matches in
+comments only. "Does it work on virus X" is therefore not a question about new code. It is the
+question of whether X meets the method's preconditions:
+
+| | Precondition | How it is checked for a new virus |
+|---|---|---|
+| P1 | One reference carries translatable features at a single level (CDS or mat_peptide) | `prepare_reference_features` returns a gene set |
+| P2 | Genes are collinear between reference and query — no rearrangement | genome architecture; a species-level property |
+| P3 | Protein conservation stays above tblastn's detection floor | the identity distribution in `per_prediction.tsv` |
+| P4 | A name dictionary maps the query's spellings onto the reference's genes | the alias config leaves nothing unresolved |
+
+**(b) Accuracy is governed by protein divergence, not by virus identity.** `summary.json`
+carries `accuracy_by_identity` for every dataset, and across the validated viruses it is flat:
+PRRSV 100% below 85% identity (n=35) and 96.9% at or above 95%; FMDV 100% below 85% (n=60) and
+99.8% above; PEDV 99.8%. Nothing suggests a divergence term in the error. A new virus therefore
+inherits the measured behaviour to the extent that its identity distribution lies inside the
+range already covered, which `per_prediction.tsv` states directly — for JEV, a median of 98.5%
+against a genotype III reference, with the most divergent pair that still lifts correctly at
+43.7% (MW766362.1 prM, coverage 1.00).
+
+**(c) A new virus's architecture is usually one already validated.** JEV is a single-ORF
+polyprotein cut into mature peptides — the FMDV architecture, validated at 99.8%. Its two
+awkward features each have a precedent: the 69 nt 2K peptide is shorter than FMDV's 2A (54 nt),
+which `_fill_contiguous_gaps` already recovers, and the NS1′ ribosomal frameshift is the
+situation of PRRSV ORF1b, which has no ATG start of its own.
+
+Read together, the three parts turn a small evaluable set from a weakness into a confirmed
+prediction: the preconditions are checked first, the architecture is matched to an already
+validated one, and the run then reports what was predicted. Where it does not, the gap is
+attributed rather than left standing — for JEV, to GenBank's own disagreement (§8.1).
+
+One caution when quoting (b) for JEV specifically: its lowest identity bin holds only 9
+pairs, so cite the FMDV and PRRSV sub-85% bins (n=60 and n=35, both 100%) alongside it. Note
+too that the JEV reference is the genotype III vaccine strain SA14-14-2 while most circulating
+JEV is genotype I, so that benchmark is already a cross-genotype test: the method does not
+need a reference of the query's own genotype.
+
+---
+
 ## 1. Truth
 
 - Validate on records that **carry annotation**. That record's own GenBank annotation, after
@@ -148,6 +198,51 @@ Both harnesses use the **same lift** (`lift_all_tblastn`) and the same coordinat
 | PRRSV | `PRRS_ref_test.gb` (PQ623173.1) | `PRRS_100seq_anno.gb` (100) | CDS | ORF1a, ORF1b, ORF2a, ORF2b, ORF3, ORF4, ORF5, ORF6, ORF7 |
 | FMDV | `FMD_ref_test.gb` (FJ175661.1) | `FMD_100seq_anno.gb` (100) | mat_peptide | Lpro, VP4, VP2, VP3, VP1, 2A, 2B, 2C, 3A, 3B, 3Cpro, 3Dpol |
 | PEDV | `PED_ref_1.gb` (PZ105934.1) | `PED_100seqs.gb` (100) | CDS | ORF1a, ORF1b, S, ORF3, E, M, N |
+| JEV | `JEV_ref_AF315119.gb` (SA14-14-2) | `JEV_100seqs.gb` (100) / `JEV_annotated.gb` (44) | mat_peptide | C, prM, E, NS1, NS2A, NS2B, NS3, NS4A, NS4B, NS5 |
+
+`JEV_100seqs.gb` scores only 13 records (the other 87 carry just a `polyprotein` CDS or no
+annotation at all), so `jev_annotated` — 44 genomes that carry all ten peptides, harvested from
+the 730 near-complete JEV genomes on NCBI — is the larger evaluable set. `jev_refseq` lifts the
+same query from `NC_001437.1` and exists only for the comparison in §8.1.
+
+### 8.1 JEV — GenBank is split on two cleavage boundaries
+
+JEV is the first dataset where **the truth records disagree with each other**, so the headline
+number must be read per gene. Two boundaries are annotated two ways in GenBank:
+
+| Boundary | Convention A (this reference, SA14-14-2) | Convention B (`NC_001437.1`) | Genomes A : B |
+|---|---|---|---|
+| NS1 / NS2A | NS1 1,245 nt, NS2A 492 nt | NS1 1,056 nt, NS2A 681 nt | 34 : 15 |
+| NS4A / NS4B | NS4A 801 nt, NS4B 411 nt | NS4A 447 nt (2K folded in), NS4B 765 nt | 34 : 15 |
+
+Convention B follows the cleavage sites: the 189 nt NS1 carries into is the NS1′ frameshift
+region, and the 354 nt NS4A carries into belongs to NS4B. Convention A is nonetheless the
+majority in GenBank, which is why it is the reference here.
+
+A lift reproduces **its reference's** convention, so on `jev_annotated` the split shows up as a
+clean separation, and 53 of the 66 coordinate misses sit at exactly ±189 bp (NS1/NS2A) or
+±354 bp (NS4A/NS4B):
+
+| Gene group | Genes | Accuracy |
+|---|---|---|
+| Boundary agreed in GenBank | C, prM, E, NS2B, NS3, NS5 | **98.1%** (256/261) |
+| Boundary split in GenBank | NS1, NS2A, NS4A, NS4B | **65.1%** (114/175) |
+| All ten | | 84.9% (370/436) |
+
+Both groups are declared in `datasets.json` under `gene_groups` and scored into
+`per_gene_group.tsv` (and `summary.json` -> `per_gene_group`), so the split is a configuration
+line, not a hand calculation; any other virus can declare groups the same way, and genes no
+group names are rolled up as `ungrouped` rather than dropped.
+
+Quote the per-group table for JEV, not the single number: the 65.1% measures GenBank's
+disagreement, not the lift. Of the five misses in the agreed group, one is a genuine lift
+error (MW766364.1 NS2B, 66 bp short at the start); two are a rarer third convention, where a
+record splits `anchC` from `C` and so calls C 315 nt rather than 381 (MN639770.1,
+NC_001437.1); and two come from one mis-annotated record, L78128.1, whose structural names are
+shifted by one position (its "membrane protein" sits on E's span and its "envelope protein" on
+NS1's), so the lift is right and the record's own truth is wrong. The same records score 60.9% when lifted from `NC_001437.1`
+(`jev_refseq`), which also annotates the nested `anchC`/`C` and `pr`/`M` peptides and so adds
+predictions no record's truth contains.
 
 ---
 

@@ -1139,6 +1139,79 @@ def _render_map_view(display_results: Results, error_map: Dict[str, str], ref_na
         _render_feature_detail(record_id, lf, label_of(lf.name) if label_of else lf.name)
 
 
+def _left_out_reason(
+    feature: LiftedFeature,
+    approved: bool,
+    accepted: set,
+    min_coverage: float,
+    min_identity: float,
+) -> Optional[Tuple[str, str]]:
+    """Why the FASTA export leaves this gene out, as (kind, text), or None when
+    it is exported. The export and the left-out list both use this, so the
+    counts and the list always agree."""
+    if not feature.sequence:
+        return "no_sequence", _t("left_out_no_sequence", status=_status_label(feature.status))
+    if approved:
+        return None
+    if feature.status not in accepted:
+        if feature.status in ("ok_rescued", "ok_extrapolated"):
+            return "option_off", _t("left_out_option_off", status=_status_label(feature.status))
+        if feature.status in MANUALLY_APPROVABLE_STATUSES:
+            return "review", _t("left_out_review", status=_status_label(feature.status))
+        return "status", _t("left_out_status", status=_status_label(feature.status))
+    if feature.coverage is not None and feature.coverage < min_coverage:
+        return "coverage", _t("left_out_coverage", value=f"{feature.coverage:.1%}", limit=f"{min_coverage:.0%}")
+    if feature.identity is not None and feature.identity < min_identity:
+        return "identity", _t("left_out_identity", value=f"{feature.identity:.1f}%", limit=f"{min_identity:.0f}%")
+    return None
+
+
+LEFT_OUT_COLUMNS = {
+    "Record": st.column_config.TextColumn("Record"),
+    "FASTA name": st.column_config.TextColumn("FASTA name", help="The name it would have in the FASTA, with the naming you picked."),
+    "Gene": st.column_config.TextColumn("Gene", width="small"),
+    "Status": _status_column(),
+    "Coverage": st.column_config.NumberColumn("Coverage", format="%.1f%%"),
+    "Identity": st.column_config.NumberColumn("Identity", format="%.1f%%"),
+    "Why left out": st.column_config.TextColumn("Why left out", width="large"),
+}
+
+
+def _render_left_out(left_out: List[Tuple[str, LiftedFeature, str, str, str]], name_settings: Dict) -> None:
+    """The genes picked for export that these filters leave out, and why."""
+    if not left_out:
+        return
+    kinds = Counter(kind for *_, kind, _ in left_out)
+    with st.expander(_t("left_out_title", count=f"{len(left_out):,}"), icon=":material/filter_alt_off:"):
+        st.caption(" · ".join(_t(f"left_out_kind_{kind}", count=f"{count:,}") for kind, count in kinds.most_common()))
+        frame = pd.DataFrame(
+            [
+                {
+                    "Record": query_id,
+                    "FASTA name": _fasta_header(name_settings, query_id, lf, gene),
+                    "Gene": gene,
+                    "Status": _status_cell(lf.status),
+                    "Coverage": lf.coverage * 100 if lf.coverage is not None and lf.query_start is not None else None,
+                    "Identity": lf.identity,
+                    "Why left out": text,
+                }
+                for query_id, lf, gene, _, text in left_out
+            ],
+            columns=list(LEFT_OUT_COLUMNS),
+        )
+        for column in ("Coverage", "Identity"):
+            frame[column] = pd.to_numeric(frame[column], errors="coerce")
+        st.dataframe(frame, column_config=LEFT_OUT_COLUMNS, hide_index=True, height=_table_height(len(frame), cap=360))
+        st.download_button(
+            _t("left_out_download"),
+            data=frame.assign(Status=[lf.status for _, lf, *_ in left_out]).to_csv(sep="\t", index=False),
+            file_name="viralift_left_out.tsv",
+            mime="text/tab-separated-values",
+            icon=":material/download:",
+            on_click="ignore",
+        )
+
+
 def _render_approval_editor(rows: List[FeatureRow]) -> None:
     review_candidates = [
         (query_id, lf, gene)
@@ -1359,20 +1432,20 @@ def _render_export_view(
         _render_approval_editor(rows)
         approved_review_keys = _approved_export_keys()
 
-        def _passes_fasta_filters(query_id: str, feature: LiftedFeature, gene: str) -> bool:
-            if gene not in selected_genes or not feature.sequence:
-                return False
-            if _export_key(query_id, feature, gene) in approved_review_keys:
-                return True
-            if feature.status not in accepted_statuses:
-                return False
-            if feature.coverage is not None and feature.coverage < min_cov_export:
-                return False
-            if feature.identity is not None and feature.identity < min_id_export:
-                return False
-            return True
-
-        candidates = [(query_id, lf, gene) for query_id, lf, gene in rows if _passes_fasta_filters(query_id, lf, gene)]
+        # Every gene picked for export, sorted into exported and left out (with why).
+        candidates: List[FeatureRow] = []
+        left_out: List[Tuple[str, LiftedFeature, str, str, str]] = []
+        for query_id, lf, gene in rows:
+            if gene not in selected_genes:
+                continue
+            reason = _left_out_reason(
+                lf, _export_key(query_id, lf, gene) in approved_review_keys,
+                accepted_statuses, min_cov_export, min_id_export,
+            )
+            if reason is None:
+                candidates.append((query_id, lf, gene))
+            else:
+                left_out.append((query_id, lf, gene, *reason))
         candidate_count = len(candidates)
         if candidates:
             # Preview the first file as it will be downloaded.
@@ -1398,17 +1471,12 @@ def _render_export_view(
                 disabled=not candidate_count,
             )
 
+        _render_left_out(left_out, name_settings)
+
         if generate:
             # gene -> [(header, sequence)], keyed by display name
             gene_entries: Dict[str, List[Tuple[str, str]]] = {g: [] for g in selected_genes}
-            skipped = 0
-
-            for query_id, lf, gene in rows:
-                if gene not in gene_entries:
-                    continue
-                if not _passes_fasta_filters(query_id, lf, gene):
-                    skipped += 1
-                    continue
+            for query_id, lf, gene in candidates:
                 gene_entries[gene].append((_fasta_header(name_settings, query_id, lf, gene), lf.sequence))
 
             # Names must be unique within each downloaded file.
@@ -1457,8 +1525,6 @@ def _render_export_view(
                 for gene in empty_genes:
                     st.warning(_t("no_sequences", gene=gene))
 
-            if skipped:
-                st.caption(_t("skipped", count=skipped))
             if renamed:
                 st.caption(_t("fasta_names_renamed", count=renamed))
 

@@ -115,6 +115,42 @@ def summarize_overall(per_gene_df: pd.DataFrame, group_col: str = "virus") -> pd
     return pd.DataFrame(rows)
 
 
+def summarize_gene_groups(
+    per_gene_df: pd.DataFrame,
+    groups: Dict[str, Sequence[str]],
+    group_col: str = "virus",
+) -> pd.DataFrame:
+    """Roll per-gene buckets up to named gene groups declared in datasets.json.
+
+    Some viruses have genes whose boundary GenBank itself annotates two ways
+    (JEV NS1/NS2A and NS4A/NS4B), so one accuracy number mixes lift quality with
+    the records' disagreement. Declaring the groups separates the two, and every
+    gene in `per_gene_df` that no group names is rolled up as "ungrouped" so a
+    gene can never be dropped from the denominator by a typo.
+    """
+    if not groups:
+        return pd.DataFrame()
+    named = {gene for genes in groups.values() for gene in genes}
+    rows = []
+    for label, df in per_gene_df.groupby(group_col, sort=False):
+        leftover = sorted(set(df["gene"]) - named)
+        for group, genes in list(groups.items()) + ([("ungrouped", leftover)] if leftover else []):
+            part = df[df["gene"].isin(genes)]
+            if part.empty:
+                continue
+            total = int(part["total"].sum())
+            correct = int(part["coord_correct"].sum())
+            rows.append({
+                group_col: label, "group": group,
+                "genes": " ".join(sorted(part["gene"])),
+                "total": total, "exact": int(part["exact"].sum()),
+                "coord_only": int(part["coord_only"].sum()),
+                "coord_correct": correct, "failed": int(part["failed"].sum()),
+                "accuracy_pct": round(correct / total * 100, 2) if total else None,
+            })
+    return pd.DataFrame(rows)
+
+
 def adjudicate_failures(df: pd.DataFrame, short_peptide_bp: int = 150) -> pd.DataFrame:
     """First-pass, GENERIC adjudication of non-coord-correct cases.
 

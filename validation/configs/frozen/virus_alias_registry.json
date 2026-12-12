@@ -24,6 +24,16 @@
         "Porcine epidemic diarrhea virus"
       ],
       "alias_config": "validation/configs/frozen/porcine_epidemic_diarrhea_virus_alias.json"
+    },
+    {
+      "virus_name": "JEV",
+      "keywords": [
+        "japanese encephalitis virus",
+        "jev",
+        "japanese encephalitis",
+        "orthoflavivirus japonicum"
+      ],
+      "alias_config": "validation/configs/frozen/jev_alias.json"
     }
   ],
   "_comment": "Frozen copy of app/config as committed at the state the manuscript's numbers were produced from (prrsv_alias.json sha256[:12]=78834b3f679c). Validation reads these instead of app/config/*.json, which the GUI rewrites at runtime, so published numbers cannot drift."
