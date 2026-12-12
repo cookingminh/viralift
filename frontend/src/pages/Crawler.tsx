@@ -86,235 +86,211 @@ export function Crawler({ go }: { go: (p: string) => void }) {
 
   return (
     <main className="wrap">
-      <header className="col" style={{ gap: 10 }}>
+      <header className="col" style={{ gap: 6 }}>
         <div className="kick">Data crawler</div>
         <h1 className="h1">Fetch genomes from NCBI</h1>
-        <p className="lead">Build a GenBank dataset from NCBI, split it by virus, then send one species file into the pipeline as query input.</p>
       </header>
 
-      <section className="sec">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-          <div>
-            <h2 className="h2">NCBI account</h2>
-            <p className="s" style={{ margin: "4px 0 0" }}>
-              Entrez requires an email; an API key raises the rate limit. Both stay on this computer.
-            </p>
+      <div className="crawl-cols">
+        <section className="sec">
+          <div className="sec-head">
+            <h2 className="h2">What to fetch</h2>
+            <Seg
+              value={form.by}
+              onChange={(v) => set("by", v)}
+              options={[
+                { value: "query", label: "By query" },
+                { value: "accessions", label: "By accession list" },
+              ]}
+            />
           </div>
-          <button className="btn g" onClick={() => setAdvanced(!advanced)}>
-            {advanced ? "Hide" : "Advanced settings"}
-          </button>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px 24px" }}>
+          {form.by === "query" ? (
+            <>
+              <div className="form-grid">
+                <div className="fld">
+                  <label htmlFor="c3">Virus</label>
+                  <select
+                    id="c3"
+                    className="inp"
+                    value={form.virus}
+                    onChange={(e) => {
+                      const v = viruses.find((x) => x.virus === e.target.value);
+                      setForm({ ...form, virus: e.target.value, organism: v?.organism ?? form.organism });
+                    }}
+                  >
+                    {viruses.map((v) => (
+                      <option key={v.virus} value={v.virus}>
+                        {v.virus}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="fld">
+                  <label>Dataset</label>
+                  <Seg
+                    value={form.dataset}
+                    onChange={(v) => set("dataset", v)}
+                    options={[
+                      { value: "complete", label: "Complete genomes" },
+                      { value: "fragments", label: "Fragments" },
+                      { value: "both", label: "Both" },
+                    ]}
+                  />
+                </div>
+                <div className="fld span2">
+                  <label htmlFor="c4">NCBI organism</label>
+                  <input id="c4" className="inp" value={form.organism} onChange={(e) => set("organism", e.target.value)} />
+                </div>
+                <div className="fld">
+                  <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <Check on={form.use_length} onChange={(v) => set("use_length", v)} label="Filter by length" /> Length (bp)
+                  </label>
+                  <div className="pair">
+                    <input className="inp" aria-label="Min length" disabled={!form.use_length} value={form.min_length} onChange={(e) => set("min_length", e.target.value)} />
+                    <span className="s">–</span>
+                    <input className="inp" aria-label="Max length" disabled={!form.use_length} value={form.max_length} onChange={(e) => set("max_length", e.target.value)} />
+                  </div>
+                </div>
+                <div className="fld">
+                  <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <Check on={form.use_dates} onChange={(v) => set("use_dates", v)} label="Filter by publication date" /> Published
+                  </label>
+                  <div className="pair">
+                    <input className="inp" aria-label="From" disabled={!form.use_dates} value={form.date_from} onChange={(e) => set("date_from", e.target.value)} />
+                    <span className="s">–</span>
+                    <input className="inp" aria-label="To" disabled={!form.use_dates} value={form.date_to} onChange={(e) => set("date_to", e.target.value)} />
+                  </div>
+                </div>
+                <div className="fld">
+                  <label htmlFor="c5">Country</label>
+                  <input id="c5" className="inp" placeholder="any" value={form.country} onChange={(e) => set("country", e.target.value)} />
+                </div>
+                <div className="fld">
+                  <label htmlFor="c7">Max records</label>
+                  <input id="c7" className="inp" value={form.max_records} onChange={(e) => set("max_records", e.target.value)} />
+                </div>
+              </div>
+              <details className="more" open={advanced} onToggle={(e) => setAdvanced((e.target as HTMLDetailsElement).open)}>
+                <summary>NCBI query and advanced options</summary>
+                <div className="col" style={{ gap: 10, paddingTop: 10 }}>
+                  <div className="fld">
+                    <label htmlFor="c6">Extra NCBI condition</label>
+                    <input id="c6" className="inp" placeholder="e.g. NOT patent[Title]" value={form.extra} onChange={(e) => set("extra", e.target.value)} />
+                  </div>
+                  {editing ? (
+                    <textarea className="ta mono" value={form.manual} onChange={(e) => set("manual", e.target.value)} aria-label="NCBI query" />
+                  ) : (
+                    <div className="mono code" style={{ wordBreak: "break-word" }}>
+                      {query}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+                    <button
+                      className="btn g"
+                      style={{ paddingLeft: 0 }}
+                      onClick={() => {
+                        if (!editing) setForm({ ...form, manual: query });
+                        setEditing(!editing);
+                      }}
+                    >
+                      {editing ? "Back to the form" : "Edit the query by hand"}
+                    </button>
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+                      <Check on={form.use_ledger} onChange={(v) => set("use_ledger", v)} label="Skip records already fetched" /> Skip records already fetched
+                    </label>
+                  </div>
+                </div>
+              </details>
+            </>
+          ) : (
+            <div className="fld">
+              <label htmlFor="acc">Accessions · one per line, or comma-separated</label>
+              <textarea id="acc" className="ta mono" style={{ minHeight: 160 }} value={form.accessions} onChange={(e) => set("accessions", e.target.value)} placeholder={"MN046228.1\nMZ021334.1"} />
+            </div>
+          )}
+        </section>
+
+        <aside className="sec crawl-side">
+          <div className="sec-head">
+            <h2 className="h2">Fetch</h2>
+          </div>
           <div className="fld">
-            <label htmlFor="c1">NCBI email</label>
+            <label htmlFor="c1">NCBI email · required by NCBI</label>
             <input id="c1" className="inp" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="you@example.org" />
           </div>
           <div className="fld">
-            <label htmlFor="c2">NCBI API key · optional</label>
+            <label htmlFor="c2">API key · optional, faster</label>
             <input id="c2" className="inp" type="password" value={form.api_key} onChange={(e) => set("api_key", e.target.value)} />
           </div>
-        </div>
-        {advanced && (
-          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-            <Check on={form.use_ledger} onChange={(v) => set("use_ledger", v)} label="Skip records already fetched" /> Skip records already fetched (dedup ledger)
-          </label>
-        )}
-      </section>
-
-      <section className="sec">
-        <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-          <span className="big" style={{ fontSize: 28 }}>
-            1
-          </span>
-          <h2 className="h2">Build the input dataset</h2>
-        </div>
-        <Seg
-          value={form.by}
-          onChange={(v) => set("by", v)}
-          options={[
-            { value: "query", label: "By NCBI query" },
-            { value: "accessions", label: "By accession list" },
-          ]}
-          style={{ alignSelf: "flex-start" }}
-        />
-        {form.by === "query" ? (
-          <>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "20px 24px" }}>
-              <div className="fld">
-                <label htmlFor="c3">Virus</label>
-                <select
-                  id="c3"
-                  className="inp"
-                  value={form.virus}
-                  onChange={(e) => {
-                    const v = viruses.find((x) => x.virus === e.target.value);
-                    setForm({ ...form, virus: e.target.value, organism: v?.organism ?? form.organism });
-                  }}
-                >
-                  {viruses.map((v) => (
-                    <option key={v.virus} value={v.virus}>
-                      {v.virus}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="fld">
-                <label htmlFor="c4">NCBI organism name</label>
-                <input id="c4" className="inp" value={form.organism} onChange={(e) => set("organism", e.target.value)} />
-              </div>
-              <div className="fld">
-                <label>Dataset type</label>
-                <Seg
-                  value={form.dataset}
-                  onChange={(v) => set("dataset", v)}
-                  options={[
-                    { value: "complete", label: "Complete genomes" },
-                    { value: "fragments", label: "Fragments" },
-                    { value: "both", label: "Both" },
-                  ]}
-                />
-              </div>
-              <div className="fld">
-                <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <Check on={form.use_length} onChange={(v) => set("use_length", v)} label="Filter by length" /> Length range (bp)
-                </label>
-                <div style={{ display: "flex", gap: 12 }}>
-                  <input className="inp" aria-label="Min length" disabled={!form.use_length} value={form.min_length} onChange={(e) => set("min_length", e.target.value)} />
-                  <input className="inp" aria-label="Max length" disabled={!form.use_length} value={form.max_length} onChange={(e) => set("max_length", e.target.value)} />
-                </div>
-              </div>
-              <div className="fld">
-                <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <Check on={form.use_dates} onChange={(v) => set("use_dates", v)} label="Filter by publication date" /> Publication date
-                </label>
-                <div style={{ display: "flex", gap: 12 }}>
-                  <input className="inp" aria-label="From" disabled={!form.use_dates} value={form.date_from} onChange={(e) => set("date_from", e.target.value)} />
-                  <input className="inp" aria-label="To" disabled={!form.use_dates} value={form.date_to} onChange={(e) => set("date_to", e.target.value)} />
-                </div>
-              </div>
-              <div className="fld">
-                <label htmlFor="c5">Country · optional</label>
-                <input id="c5" className="inp" placeholder="e.g. Vietnam" value={form.country} onChange={(e) => set("country", e.target.value)} />
-              </div>
-              <div className="fld">
-                <label htmlFor="c6">Extra NCBI condition</label>
-                <input id="c6" className="inp" placeholder="e.g. NOT patent[Title]" value={form.extra} onChange={(e) => set("extra", e.target.value)} />
-              </div>
-              <div className="fld">
-                <label htmlFor="c7">Max records to fetch</label>
-                <input id="c7" className="inp" value={form.max_records} onChange={(e) => set("max_records", e.target.value)} />
-              </div>
-            </div>
-            {editing ? (
-              <textarea className="ta mono" value={form.manual} onChange={(e) => set("manual", e.target.value)} aria-label="NCBI query" />
-            ) : (
-              <div className="mono code" style={{ wordBreak: "break-word" }}>
-                {query}
-              </div>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            {form.by === "query" && (
+              <button className="btn" disabled={!form.email || !!busy} onClick={doCount}>
+                {busy === "count" ? <Spinner /> : null} Count
+              </button>
             )}
-            <button
-              className="btn g"
-              style={{ alignSelf: "flex-start", paddingLeft: 0 }}
-              onClick={() => {
-                if (!editing) setForm({ ...form, manual: query });
-                setEditing(!editing);
-              }}
-            >
-              {editing ? "Back to the form" : "Edit the query manually"}
+            <button className="btn a" style={{ flex: 1 }} disabled={!form.email || !!busy || (form.by === "accessions" && !form.accessions.trim())} onClick={crawl}>
+              {busy === "crawl" ? <Spinner /> : null} Download and split
             </button>
-          </>
-        ) : (
-          <div className="fld">
-            <label htmlFor="acc">Accessions · one per line, or separated by commas</label>
-            <textarea id="acc" className="ta mono" style={{ minHeight: 140 }} value={form.accessions} onChange={(e) => set("accessions", e.target.value)} placeholder={"MN046228.1\nMZ021334.1"} />
           </div>
-        )}
-      </section>
-
-      <section className="sec">
-        <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
-          <span className="big" style={{ fontSize: 28 }}>
-            2
-          </span>
-          <h2 className="h2">Preview and crawl</h2>
-          <span className="s">Check the match count before downloading.</span>
-        </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}>
-          {form.by === "query" && (
-            <button className="btn" disabled={!form.email || !!busy} onClick={doCount}>
-              {busy === "count" ? <Spinner /> : null} Count records
-            </button>
-          )}
           {count && (
-            <span className="p">
-              <b>{fmt(count.count)}</b> records match{count.ledger ? ` · ${fmt(count.ledger)} accessions already in the dedup ledger` : ""}
-            </span>
+            <p className="p">
+              <b>{fmt(count.count)}</b> records match{count.ledger ? ` · ${fmt(count.ledger)} already fetched` : ""}
+            </p>
           )}
-          {!form.email && <span className="s">Add your NCBI email first.</span>}
-          <button className="btn a" style={{ marginLeft: "auto" }} disabled={!form.email || !!busy || (form.by === "accessions" && !form.accessions.trim())} onClick={crawl}>
-            {busy === "crawl" ? <Spinner /> : null} Crawl GenBank and split
-          </button>
-        </div>
-        {job && (
-          <div className="col" style={{ gap: 6 }}>
-            <div className={`bar${job.total ? "" : " ind"}`}>
-              <b style={{ width: job.total ? `${(100 * job.done) / job.total}%` : undefined }} />
+          {!form.email && <p className="s">Add your NCBI email to start. It stays on this computer.</p>}
+          {job && (
+            <div className="col" style={{ gap: 6 }}>
+              <div className={`bar${job.total ? "" : " ind"}`}>
+                <b style={{ width: job.total ? `${(100 * job.done) / job.total}%` : undefined }} />
+              </div>
+              <span className="s">{job.message}</span>
             </div>
-            <span className="s">{job.message}</span>
-          </div>
-        )}
-        {error && (
-          <Banner tone="e">
-            <b>Crawl failed:</b> {error}
-          </Banner>
-        )}
-        {result && (
-          <div className="col" style={{ gap: 6 }}>
-            <div className="bar">
-              <b style={{ width: "100%" }} />
-            </div>
-            <span className="s">
-              Done · {fmt(result.new)} new records downloaded and split by species · {fmt(result.dup_in_ledger)} already fetched · {fmt(result.dup_in_batch)} duplicates in the batch
-            </span>
-          </div>
-        )}
-      </section>
-
-      {result && (
-        <section className="sec">
-          <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-            <span className="big" style={{ fontSize: 28 }}>
-              3
-            </span>
-            <h2 className="h2">Use the crawler output</h2>
-          </div>
-          {result.files.length === 0 && <p className="s">No new records this time.</p>}
-          {result.files.map((f: any) => (
-            <div key={f.path} style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", borderBottom: "1px solid var(--hair)", paddingBottom: 12 }}>
-              <div style={{ flex: "1 1 260px" }}>
-                <b>{f.label}</b>{" "}
-                <span className="s">
-                  · {f.file} · {fmt(f.records)} records
+          )}
+          {error && (
+            <Banner tone="e">
+              <b>Crawl failed:</b> {error}
+            </Banner>
+          )}
+          {result && (
+            <div className="col" style={{ gap: 8, borderTop: "1px solid var(--rule)", paddingTop: 10 }}>
+              <span className="s">
+                {fmt(result.new)} new · {fmt(result.dup_in_ledger)} already fetched · {fmt(result.dup_in_batch)} duplicates
+              </span>
+              {result.files.length === 0 && <p className="s">No new records this time.</p>}
+              {result.files.map((f: any) => (
+                <div key={f.path} className="out-file">
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="clip" style={{ fontWeight: 600 }}>
+                      {f.label}
+                    </div>
+                    <div className="s clip">
+                      {fmt(f.records)} records · {f.file}
+                    </div>
+                  </div>
+                  <button className="btn sm" onClick={() => download(`/crawler/file?path=${encodeURIComponent(f.path)}`)} title="Download the GenBank file">
+                    ↓
+                  </button>
+                  {f.key !== "_unmatched" && f.label !== "Unmatched records" && (
+                    <button className="btn p sm" onClick={() => send(f.path)}>
+                      Use as query →
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "baseline" }}>
+                {result.manifest && (
+                  <button className="btn g" style={{ paddingLeft: 0 }} onClick={() => download(`/crawler/file?path=${encodeURIComponent(result.manifest)}`)}>
+                    manifest.csv
+                  </button>
+                )}
+                <span className="s clip" title={result.folder}>
+                  {result.folder}
                 </span>
               </div>
-              <button className="btn" onClick={() => download(`/crawler/file?path=${encodeURIComponent(f.path)}`)}>
-                Download
-              </button>
-              {f.key !== "_unmatched" && f.label !== "Unmatched records" && (
-                <button className="btn p" onClick={() => send(f.path)}>
-                  Send to pipeline →
-                </button>
-              )}
             </div>
-          ))}
-          {result.manifest && (
-            <button className="btn g" style={{ alignSelf: "flex-start", paddingLeft: 0 }} onClick={() => download(`/crawler/file?path=${encodeURIComponent(result.manifest)}`)}>
-              manifest.csv · download
-            </button>
           )}
-          <p className="s">Saved in {result.folder}</p>
-        </section>
-      )}
+        </aside>
+      </div>
     </main>
   );
 }

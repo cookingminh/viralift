@@ -207,7 +207,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
       <div className="row" style={{ gap: 48 }}>
         <section className="sec" style={{ flex: "1 1 420px" }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-            <span className="big" style={{ fontSize: 28 }}>
+            <span className="big" style={{ fontSize: 21 }}>
               1
             </span>
             <h2 className="h2">Virus registry entry</h2>
@@ -224,7 +224,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
         </section>
         <section className="sec" style={{ flex: "1 1 420px" }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-            <span className="big" style={{ fontSize: 28 }}>
+            <span className="big" style={{ fontSize: 21 }}>
               2
             </span>
             <h2 className="h2">Reference canonical names</h2>
@@ -260,7 +260,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
       <section className="sec">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-            <span className="big" style={{ fontSize: 28 }}>
+            <span className="big" style={{ fontSize: 21 }}>
               3
             </span>
             <h2 className="h2">Alias suggestions</h2>
@@ -281,14 +281,14 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
         {(rows.length > 0 || diag.records_tblastn_run !== undefined) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 16 }}>
             <div>
-              <div className="big" style={{ fontSize: 36 }}>
+              <div className="big" style={{ fontSize: 26 }}>
                 {fmt(view.records)}
               </div>
               <div className="s">records</div>
             </div>
             {diag.lifted_features_total !== undefined && (
               <div>
-                <div className="big" style={{ fontSize: 36 }}>
+                <div className="big" style={{ fontSize: 26 }}>
                   {fmt(diag.lifted_features_total)}
                 </div>
                 <div className="s">lifted features</div>
@@ -296,14 +296,14 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
             )}
             {diag.matched_query_features_total !== undefined && (
               <div>
-                <div className="big" style={{ fontSize: 36 }}>
+                <div className="big" style={{ fontSize: 26 }}>
                   {fmt(diag.matched_query_features_total)}
                 </div>
                 <div className="s">matched features</div>
               </div>
             )}
             <div>
-              <div className="big o" style={{ fontSize: 36 }}>
+              <div className="big o" style={{ fontSize: 26 }}>
                 {rows.length}
               </div>
               <div className="s">suggestions</div>
