@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ViraLift",
+  "version": "../../frontend/package.json",
+  "identifier": "vn.edu.vinuni.viralift",
+  "build": {
+    "frontendDist": "../splash"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis", "deb", "appimage"],
+    "createUpdaterArtifacts": true,
+    "publisher": "VinUniversity Smart Health Center",
+    "category": "Utility",
+    "shortDescription": "Standardise viral gene annotations against a reference",
+    "longDescription": "ViraLift standardises gene names in GenBank records against a reference, lifts missing genes with tblastn, and exports one gene as FASTA.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../build/backend/": "backend/",
+      "../build/blast/": "blast/"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM4QTBCOEZBQTdGNUI2QzEKUldUQnR2V24rcmlnT0dhNlpFa3A4QkF5U01mVTJCNEYxZjlaZlFRcWErM2p2a3A4MDkzcDAxL0UK",
+      "endpoints": [
+        "https://github.com/cookingminh/viralift/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

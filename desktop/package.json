@@ -1,0 +1,15 @@
+{
+  "name": "viralift-desktop",
+  "private": true,
+  "version": "0.4.0",
+  "scripts": {
+    "tauri": "tauri",
+    "backend": "cd .. && pyinstaller desktop/backend/viralift-server.spec --distpath desktop/build --workpath desktop/build/.pyi --noconfirm",
+    "blast": "python scripts/fetch_blast.py",
+    "build": "npm run --prefix ../frontend build && npm run backend && npm run blast && tauri build",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}

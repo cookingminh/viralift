@@ -1,0 +1,281 @@
+//! ViraLift desktop: a native window around the local ViraLift backend.
+//!
+//! On start the app picks a free port, starts the bundled backend
+//! (`resources/backend/viralift-server`, the FastAPI app frozen with
+//! PyInstaller) with the bundled BLAST+ (`resources/blast`) first on PATH,
+//! shows a splash until the backend answers, then loads the UI from it.
+//! The backend exits by itself when this app goes away (it watches its stdin).
+//!
+//! Development: set VIRALIFT_BACKEND_URL (e.g. http://127.0.0.1:8765 from
+//! `python -m web`) to use a running backend instead of the bundled one.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tauri::webview::DownloadEvent;
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_updater::UpdaterExt;
+
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// The backend process, kept so it can be stopped on exit and before an update.
+struct Backend(Mutex<Option<Child>>);
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .map(|addr| addr.port())
+        .unwrap_or(8765)
+}
+
+fn server_name() -> &'static str {
+    if cfg!(windows) {
+        "viralift-server.exe"
+    } else {
+        "viralift-server"
+    }
+}
+
+/// The folder with the bundled resources: next to the binary in development,
+/// the platform's resource folder once installed.
+fn resource_root(app: &AppHandle) -> PathBuf {
+    let installed = app.path().resource_dir().unwrap_or_default();
+    if installed.join("backend").join(server_name()).exists() {
+        return installed;
+    }
+    // `tauri dev`: desktop/build/ next to src-tauri/
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("build")
+}
+
+fn log_line(path: &Path, text: &str) {
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{text}");
+    }
+}
+
+fn start_backend(app: &AppHandle, port: u16, log: &Path) -> Result<Child, String> {
+    let root = resource_root(app);
+    let exe = root.join("backend").join(server_name());
+    if !exe.exists() {
+        return Err(format!("The ViraLift engine is missing from this installation ({}).", exe.display()));
+    }
+    let blast = root.join("blast");
+    let mut paths: Vec<PathBuf> = Vec::new();
+    if blast.exists() {
+        paths.push(blast);
+    }
+    if let Some(current) = std::env::var_os("PATH") {
+        paths.extend(std::env::split_paths(&current));
+    }
+    let path = std::env::join_paths(paths).map_err(|e| e.to_string())?;
+
+    let out = OpenOptions::new().create(true).append(true).open(log).map_err(|e| e.to_string())?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    let mut command = Command::new(&exe);
+    command
+        .args(["--host", "127.0.0.1", "--port", &port.to_string(), "--exact-port", "--watch-stdin"])
+        .env("PATH", path)
+        .env("VIRALIFT_VERSION", app.package_info().version.to_string())
+        .env("VIRALIFT_DESKTOP", "1")
+        .env("PYTHONUNBUFFERED", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.spawn().map_err(|e| format!("Could not start the ViraLift engine: {e}"))
+}
+
+fn wait_until_up(port: u16, child: Option<&Mutex<Option<Child>>>) -> Result<(), String> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let started = Instant::now();
+    while started.elapsed() < STARTUP_TIMEOUT {
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok() {
+            return Ok(());
+        }
+        if let Some(lock) = child {
+            if let Ok(mut guard) = lock.lock() {
+                if let Some(process) = guard.as_mut() {
+                    if let Ok(Some(status)) = process.try_wait() {
+                        return Err(format!("The ViraLift engine stopped while starting ({status})."));
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Err("The ViraLift engine did not start in time.".into())
+}
+
+fn stop_backend(app: &AppHandle) {
+    if let Some(state) = app.try_state::<Backend>() {
+        if let Ok(mut guard) = state.0.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+fn show_error(window: &WebviewWindow, message: &str, log: &Path) {
+    let payload = serde_json::json!({ "message": message, "log": log.display().to_string() });
+    let _ = window.eval(&format!("window.viraliftError && window.viraliftError({payload})"));
+}
+
+/// Files the UI downloads (FASTA, TSV) go to the Downloads folder, renamed
+/// `name (2).ext` rather than overwriting.
+fn unique(path: PathBuf) -> PathBuf {
+    if !path.exists() {
+        return path;
+    }
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = path.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    (2..1000)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|candidate| !candidate.exists())
+        .unwrap_or(path)
+}
+
+fn check_for_update(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let Ok(updater) = app.updater() else { return };
+        let update = match updater.check().await {
+            Ok(Some(update)) => update,
+            _ => return, // offline, no release yet, or already up to date
+        };
+        let notes = update.body.clone().unwrap_or_default();
+        let message = format!(
+            "ViraLift {} is available (you have {}).{}\n\nInstall it now? ViraLift restarts when it is done. Your alias configs and references are kept.",
+            update.version,
+            update.current_version,
+            if notes.trim().is_empty() { String::new() } else { format!("\n\n{}", notes.trim()) },
+        );
+        let handle = app.clone();
+        app.dialog()
+            .message(message)
+            .title("Update available")
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom("Update now".into(), "Later".into()))
+            .show(move |accepted| {
+                if !accepted {
+                    return;
+                }
+                tauri::async_runtime::spawn(async move {
+                    // The engine's files are replaced: stop it first.
+                    stop_backend(&handle);
+                    match update.download_and_install(|_, _| {}, || {}).await {
+                        Ok(()) => handle.restart(),
+                        Err(error) => {
+                            handle
+                                .dialog()
+                                .message(format!("The update could not be installed: {error}\n\nViraLift will restart on the current version."))
+                                .title("Update failed")
+                                .kind(MessageDialogKind::Error)
+                                .blocking_show();
+                            handle.restart();
+                        }
+                    }
+                });
+            });
+    });
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // A second launch focuses the running app instead of starting another engine.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Backend(Mutex::new(None)))
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("ViraLift")
+                .inner_size(1320.0, 900.0)
+                .min_inner_size(960.0, 640.0)
+                .center()
+                .on_download(|webview, event| {
+                    if let DownloadEvent::Requested { destination, .. } = event {
+                        if let Ok(dir) = webview.app_handle().path().download_dir() {
+                            let name = destination
+                                .file_name()
+                                .map(|n| n.to_owned())
+                                .unwrap_or_else(|| "viralift-download".into());
+                            *destination = unique(dir.join(name));
+                        }
+                    }
+                    true
+                })
+                .build()?;
+
+            let log_dir = handle.path().app_log_dir().unwrap_or_else(|_| std::env::temp_dir());
+            let _ = fs::create_dir_all(&log_dir);
+            let log = log_dir.join("backend.log");
+
+            std::thread::spawn(move || {
+                let (url, port) = match std::env::var("VIRALIFT_BACKEND_URL") {
+                    Ok(url) if !url.is_empty() => {
+                        let port = Url::parse(&url).ok().and_then(|u| u.port()).unwrap_or(8765);
+                        (url, port)
+                    }
+                    _ => {
+                        let port = free_port();
+                        log_line(&log, &format!("--- starting ViraLift {} on port {port}", handle.package_info().version));
+                        match start_backend(&handle, port, &log) {
+                            Ok(child) => {
+                                if let Some(state) = handle.try_state::<Backend>() {
+                                    *state.0.lock().unwrap() = Some(child);
+                                }
+                            }
+                            Err(message) => {
+                                log_line(&log, &message);
+                                show_error(&window, &message, &log);
+                                return;
+                            }
+                        }
+                        (format!("http://127.0.0.1:{port}/"), port)
+                    }
+                };
+                let state = handle.try_state::<Backend>();
+                match wait_until_up(port, state.as_ref().map(|s| &s.0)) {
+                    Ok(()) => {
+                        if let Ok(parsed) = Url::parse(&url) {
+                            let _ = window.navigate(parsed);
+                        }
+                        check_for_update(handle.clone());
+                    }
+                    Err(message) => {
+                        log_line(&log, &message);
+                        show_error(&window, &message, &log);
+                    }
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the ViraLift app");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            stop_backend(handle);
+        }
+    });
+}
