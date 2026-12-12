@@ -61,12 +61,23 @@ export function Crawler({ go }: { go: (p: string) => void }) {
     setForm({ ...form, [k]: v });
     setCount(null);
   };
+  // Fetching needs the NCBI email: say so where it is typed instead of greying
+  // the buttons out.
+  const [needEmail, setNeedEmail] = useState(false);
+  const needsEmail = () => {
+    if (form.email.trim()) return false;
+    setNeedEmail(true);
+    document.getElementById("c1")?.focus();
+    return true;
+  };
   const doCount = () =>
+    !needsEmail() &&
     act("count", async () => {
       setError(null);
       setCount(await api.post("/crawler/count", body));
     });
   const crawl = () =>
+    !needsEmail() &&
     act("crawl", async () => {
       setError(null);
       setResult(null);
@@ -224,11 +235,11 @@ export function Crawler({ go }: { go: (p: string) => void }) {
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             {form.by === "query" && (
-              <button className="btn" disabled={!form.email || !!busy} onClick={doCount}>
+              <button className="btn" disabled={!!busy} onClick={doCount}>
                 {busy === "count" ? <Spinner /> : null} Count
               </button>
             )}
-            <button className="btn a" style={{ flex: 1 }} disabled={!form.email || !!busy || (form.by === "accessions" && !form.accessions.trim())} onClick={crawl}>
+            <button className="btn a" style={{ flex: 1 }} disabled={!!busy || (form.by === "accessions" && !form.accessions.trim())} onClick={crawl}>
               {busy === "crawl" ? <Spinner /> : null} Download and split
             </button>
           </div>
@@ -237,7 +248,7 @@ export function Crawler({ go }: { go: (p: string) => void }) {
               <b>{fmt(count.count)}</b> records match{count.ledger ? ` · ${fmt(count.ledger)} already fetched` : ""}
             </p>
           )}
-          {!form.email && <p className="s">Add your NCBI email to start. It stays on this computer.</p>}
+          {!form.email && <p className={needEmail ? "o-text" : "s"} style={{ fontSize: 12.5 }}>NCBI asks for an email to fetch records. It stays on this computer.</p>}
           {job && (
             <div className="col" style={{ gap: 6 }}>
               <div className={`bar${job.total ? "" : " ind"}`}>

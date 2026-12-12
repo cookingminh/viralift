@@ -1,5 +1,5 @@
 // Alias manager (C13 canonical aliases · C14 other tabs and dialogs)
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, download, fmt } from "../api";
 import { useChrome } from "../App";
 import { lanes } from "../maps";
@@ -119,6 +119,7 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
                         Download the raw JSON
                       </button>
                     </section>
+                    <RenameVirus key={detail.virus} detail={detail} edit={edit} busy={busy} />
                     <Danger detail={detail} edit={edit} busy={busy} />
                   </>
                 )}
@@ -164,7 +165,18 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 function GeneStrip({ map, names, picked, onPick }: { map: any; names: Set<string>; picked: string | null; onPick: (n: string) => void }) {
-  const W = 1000;
+  // Drawn at the panel's real width so labels keep their size in a narrow window.
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(1000);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setW(Math.max(320, Math.floor(el.clientWidth)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const x0 = 4;
   const x1 = W - 4;
   const sx = (v: number) => x0 + ((v - 1) / Math.max(1, map.length - 1)) * (x1 - x0);
@@ -173,7 +185,8 @@ function GeneStrip({ map, names, picked, onPick }: { map: any; names: Set<string
   const laneH = 20;
   const H = nL * (laneH + 4) + 20;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label={`Genes of ${map.id}`}>
+    <div ref={box}>
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: "block" }} role="img" aria-label={`Genes of ${map.id}`}>
       {placed.map((p: any) => {
         const g = p.item;
         const y = (p.lane ?? 0) * (laneH + 4);
@@ -197,6 +210,7 @@ function GeneStrip({ map, names, picked, onPick }: { map: any; names: Set<string
         {map.id} · {map.length.toLocaleString("en-US")} bp · click a gene
       </text>
     </svg>
+    </div>
   );
 }
 
@@ -491,7 +505,7 @@ function ReferencesTab({ detail, edit, onDetail, setViruses }: { detail: any; ed
                       Make default
                     </button>
                   )}
-                  <button className="btn g o" onClick={() => edit("remove_reference", { ref_id: r.id })}>
+                  <button className="btn g quiet-danger" onClick={() => edit("remove_reference", { ref_id: r.id })}>
                     Remove
                   </button>
                 </td>
@@ -507,115 +521,151 @@ function ReferencesTab({ detail, edit, onDetail, setViruses }: { detail: any; ed
   );
 }
 
-function KeywordsTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
-  const [name, setName] = useState(detail.virus);
-  const [picked, setPicked] = useState<string[]>([]);
+// The list pattern of the Canonical names tab, for any list of names: paste to
+// add, search, Remove on hover, tick to remove several, Undo the last removal.
+function NameList(props: {
+  title: string;
+  help: string;
+  items: string[];
+  noun: string;
+  busy: string | null;
+  onAdd: (names: string[]) => Promise<any>;
+  onRemove: (names: string[]) => Promise<any>;
+}) {
+  const { items, noun, busy } = props;
+  const [q, setQ] = useState("");
   const [text, setText] = useState("");
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [undo, setUndo] = useState<string[] | null>(null);
+  const query = q.trim().toLowerCase();
+  const shown = [...items].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: "base" })).filter((n) => !query || n.toLowerCase().includes(query));
+  const remove = async (names: string[]) => {
+    if (await props.onRemove(names)) {
+      setUndo(names);
+      setTicked(new Set());
+    }
+  };
   return (
     <section className="sec">
-      <h2 className="h2">Detection keywords</h2>
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
-        <div className="fld" style={{ flex: "1 1 200px" }}>
-          <label htmlFor="k1">Virus name</label>
-          <input id="k1" className="inp" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <button className="btn" disabled={!name.trim() || name === detail.virus || !!busy} onClick={() => edit("rename", { name: name.trim() })}>
-          Save
-        </button>
+      <div className="sec-head">
+        <h2 className="h2">
+          {props.title} <span className="s" style={{ fontWeight: 400 }}>· {items.length}</span>
+        </h2>
+        {undo && (
+          <button
+            className="btn g"
+            onClick={async () => {
+              if (await props.onAdd(undo)) setUndo(null);
+            }}
+          >
+            Undo remove
+          </button>
+        )}
       </div>
-      <p className="s">Auto-detection matches these keywords against the reference metadata. Click to select for removal.</p>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {detail.keywords.map((k: string) => {
-          const on = picked.includes(k);
+      <p className="s">{props.help}</p>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <textarea className="ta" aria-label={`Add ${noun}s`} placeholder={`Add ${noun}s · one per line`} style={{ minHeight: 38, flex: 1 }} rows={1} value={text} onChange={(e) => setText(e.target.value)} />
+        {text.trim() && (
+          <button
+            className="btn sm"
+            disabled={!!busy}
+            onClick={async () => {
+              if (await props.onAdd(lines(text))) setText("");
+            }}
+          >
+            Add
+          </button>
+        )}
+      </div>
+      {items.length > 8 && <input className="inp sm" aria-label={`Search ${noun}s`} placeholder={`Search ${noun}s`} value={q} onChange={(e) => setQ(e.target.value)} />}
+      {ticked.size > 0 && (
+        <div className="bulk">
+          <b>{ticked.size} selected</b>
+          <button className="btn sm" disabled={!!busy} onClick={() => remove([...ticked])}>
+            Remove
+          </button>
+          <button className="btn g" onClick={() => setTicked(new Set())}>
+            Clear
+          </button>
+        </div>
+      )}
+      <div className="alias-list">
+        {shown.map((n) => {
+          const on = ticked.has(n);
           return (
-            <button key={k} className={`pill${on ? " f" : ""}`} onClick={() => setPicked(on ? picked.filter((x) => x !== k) : [...picked, k])}>
-              {k}
-              {on ? " ×" : ""}
-            </button>
+            <div key={n} className={`alias-row${on ? " on" : ""}`}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() => {
+                    const next = new Set(ticked);
+                    if (on) next.delete(n);
+                    else next.add(n);
+                    setTicked(next);
+                  }}
+                />
+                <span>
+                  <Highlight text={n} q={query} />
+                </span>
+              </label>
+              <button className="btn g row-action" disabled={!!busy} onClick={() => remove([n])}>
+                Remove
+              </button>
+            </div>
           );
         })}
-      </div>
-      <div className="fld">
-        <label htmlFor="k2">Add detection keywords</label>
-        <textarea id="k2" className="ta" placeholder="One keyword per line" value={text} onChange={(e) => setText(e.target.value)} />
-      </div>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <button
-          className="btn"
-          disabled={!text.trim() || !!busy}
-          onClick={async () => {
-            if (await edit("add_keywords", { names: lines(text) })) setText("");
-          }}
-        >
-          Add keywords
-        </button>
-        <button
-          className="btn g o"
-          disabled={!picked.length || !!busy}
-          onClick={async () => {
-            if (await edit("remove_keywords", { names: picked })) setPicked([]);
-          }}
-        >
-          Remove {picked.length} selected
-        </button>
+        {shown.length === 0 && <p className="s">{items.length ? `No ${noun} contains “${q}”.` : `No ${noun}s yet.`}</p>}
       </div>
     </section>
   );
 }
 
+function KeywordsTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
+  return (
+    <NameList
+      title="Detection keywords"
+      help={`Words in a reference's description or organism that identify ${detail.virus}. Setup and the crawler use them to recognise this virus.`}
+      items={detail.keywords}
+      noun="keyword"
+      busy={busy}
+      onAdd={(names) => edit("add_keywords", { names })}
+      onRemove={(names) => edit("remove_keywords", { names })}
+    />
+  );
+}
+
 function ExcludedTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
-  const [text, setText] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [q, setQ] = useState("");
-  const shown = detail.excluded.filter((n: string) => n.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <NameList
+      title="Excluded names"
+      help="Names that never become a gene, even if they look like one: usually precursors or labels shared by several genes."
+      items={detail.excluded}
+      noun="excluded name"
+      busy={busy}
+      onAdd={(names) => edit("add_excluded", { names })}
+      onRemove={(names) => edit("remove_excluded", { names })}
+    />
+  );
+}
+
+function RenameVirus({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
+  const [name, setName] = useState(detail.virus);
   return (
     <section className="sec">
-      <h2 className="h2">Excluded names</h2>
-      <p className="p">Names that never become a gene, even if they look like one — usually precursors or labels shared by several genes.</p>
-      <input className="inp" aria-label="Search excluded names" placeholder="Search excluded names" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div style={{ overflow: "auto", maxHeight: 360 }}>
-        <table className="mx tl">
-          <thead>
-            <tr>
-              <th style={{ width: 40 }} />
-              <th>Excluded name</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((n: string) => (
-              <tr key={n}>
-                <td>
-                  <Check on={picked.includes(n)} label={`Select ${n}`} onChange={(v) => setPicked(v ? [...picked, n] : picked.filter((x) => x !== n))} />
-                </td>
-                <td>{n}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="sec-head">
+        <h2 className="h2">Virus name</h2>
       </div>
-      <div className="fld">
-        <label htmlFor="x1">Add excluded names</label>
-        <textarea id="x1" className="ta" placeholder="One excluded name per line" value={text} onChange={(e) => setText(e.target.value)} />
-      </div>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <button
-          className="btn"
-          disabled={!text.trim() || !!busy}
-          onClick={async () => {
-            if (await edit("add_excluded", { names: lines(text) })) setText("");
-          }}
-        >
-          Add excluded names
-        </button>
-        <button
-          className="btn g o"
-          disabled={!picked.length || !!busy}
-          onClick={async () => {
-            if (await edit("remove_excluded", { names: picked })) setPicked([]);
-          }}
-        >
-          Remove {picked.length} selected
-        </button>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+        <div className="fld" style={{ flex: "1 1 260px" }}>
+          <label htmlFor="k1">Name in the registry</label>
+          <input id="k1" className="inp" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        {name.trim() && name !== detail.virus && (
+          <button className="btn sm" disabled={!!busy} onClick={() => edit("rename", { name: name.trim() })}>
+            Rename
+          </button>
+        )}
       </div>
     </section>
   );

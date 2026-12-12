@@ -281,3 +281,33 @@ export function Slider(props: { id: string; label: string; value: number; onComm
     </div>
   );
 }
+
+/** A legend or hint that folds away; open or closed is remembered per key. */
+export function Fold({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  const key = `viralift.fold.${id}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(key) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  return (
+    <details
+      className="legend-box"
+      open={open}
+      onToggle={(e) => {
+        const now = (e.target as HTMLDetailsElement).open;
+        setOpen(now);
+        try {
+          localStorage.setItem(key, now ? "1" : "0");
+        } catch {
+          /* not remembered */
+        }
+      }}
+    >
+      <summary>{label}</summary>
+      {children}
+    </details>
+  );
+}

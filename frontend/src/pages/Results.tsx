@@ -7,7 +7,7 @@ import { api, download, fmt, pct } from "../api";
 import { useChrome } from "../App";
 import { Matrix, MatrixLegend } from "../Matrix";
 import { MultiRefMap } from "../maps";
-import { Banner, Spinner, useAction, useToast } from "../ui";
+import { Banner, Fold, Spinner, useAction, useToast } from "../ui";
 import { Loading } from "./Names";
 import { RecordPanel } from "./Record";
 import type { RunState } from "./Run";
@@ -171,10 +171,13 @@ export function Results({
 
   return (
     <main className="wrap">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-        <div className="kick">
-          Step 3 of 3 · Results · run {view.run_number}
-          {view.several ? ` · ${view.references.cards.length} references` : ""}
+      <header className="page-head">
+        <div className="col" style={{ gap: 6 }}>
+          <div className="kick">
+            Step 3 of 3 · Results · run {view.run_number}
+            {view.several ? ` · ${view.references.cards.length} references` : ""}
+          </div>
+          <h1 className="h1">Results</h1>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button
@@ -191,7 +194,7 @@ export function Results({
             New run
           </button>
         </div>
-      </div>
+      </header>
 
       <div className="col" style={{ gap: 8 }}>
         <div className="strip" aria-label="Run summary">
@@ -331,8 +334,12 @@ export function Results({
           onSelect={select}
           onFocus={setFocus}
         />
-        <MatrixLegend />
-        <p className="s">Click a cell or a record to open it below · a gene name to sort by it and export it · keys ↑ ↓ record, ← → gene, J K next flag.</p>
+        <Fold id="matrix-legend" label="Legend and keys">
+          <MatrixLegend />
+          <p className="s" style={{ marginTop: 6 }}>
+            Click a cell or a record to open it below · a gene name to sort by it and export it · keys ↑ ↓ record, ← → gene, J K next flag.
+          </p>
+        </Fold>
       </section>
 
       {sel.record && (

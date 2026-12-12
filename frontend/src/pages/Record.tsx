@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fmt, pct } from "../api";
 import { RecordMap, SpanTrack, zoomControls, type View } from "../maps";
 import { STATUS_HELP, statusLabel } from "../status";
-import { Banner, Check, Meter, Seg, Spinner, StatusTag, useAction, useToast } from "../ui";
+import { Banner, Fold, Meter, Seg, Spinner, StatusTag, useAction, useToast } from "../ui";
 import { Loading } from "./Names";
 import type { RunState } from "./Run";
 
@@ -170,6 +170,7 @@ export function RecordPanel({
           view={view}
           setView={setView}
         />
+        <Fold id="map-legend" label="Legend">
         <div className="legend">
           <span>
             <span className="sw" style={{ background: "var(--ref)" }} /> reference gene
@@ -192,8 +193,10 @@ export function RecordPanel({
           <span>Lanes are reading frames +1, +2, +3</span>
         </div>
         <div className="s">
-          Ribbons join each reference gene to where it landed. Click a gene, a ribbon or a row below to open it · drag to pan · Ctrl + scroll to zoom.{rec.placement.flipped ? " This record is the reverse complement of the reference; aligned view draws it mirrored." : ""}
+          Ribbons join each reference gene to where it landed. Click a gene, a ribbon or a row below to open it · drag to pan · Ctrl + scroll to zoom.
         </div>
+        </Fold>
+        {rec.placement.flipped && <p className="s">This record is the reverse complement of the reference; aligned view draws it mirrored.</p>}
       </section>
 
       {d && (
@@ -292,8 +295,13 @@ export function RecordPanel({
             {d.ref_start !== null && (
               <>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className={`btn${d.approved ? "" : " p"}`} disabled={!!busy || !d.has_sequence} onClick={() => action("keep")}>
-                    {busy === "keep" ? <Spinner /> : null} {d.approved ? `Kept as ${d.label} · undo` : `Keep as ${d.label}`}
+                  <button
+                    className={`btn${d.approved ? "" : " p"}`}
+                    disabled={!!busy || !d.has_sequence}
+                    onClick={() => action("keep")}
+                    title={d.has_sequence ? "Export this gene even if it misses the filters" : "No sequence to export"}
+                  >
+                    {busy === "keep" ? <Spinner /> : null} {d.approved ? "✓ Approved for export · undo" : "Approve for export"}
                   </button>
                   <button className="btn" disabled={!!busy} onClick={() => action("relift")}>
                     {busy === "relift" ? <Spinner /> : null} Re-lift with tblastn
@@ -302,10 +310,7 @@ export function RecordPanel({
                     {d.excluded ? "Include again" : "Exclude"}
                   </button>
                 </div>
-                <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-                  <Check on={d.approved} disabled={!d.has_sequence || !!busy} onChange={() => action("keep")} label="Approve for FASTA export" /> Approve for FASTA export
-                  {d.excluded && <span className="s"> · left out of the export</span>}
-                </label>
+                {d.excluded && <span className="s">Left out of the export.</span>}
               </>
             )}
           </section>

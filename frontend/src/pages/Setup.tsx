@@ -141,11 +141,26 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
                   >
                     <option value="">Upload a new reference…</option>
                     {uploadedRef && <option value="upload">Uploaded · {uploadedRef.name}</option>}
-                    {saved.map((e) => (
-                      <option key={e.id} value={`saved:${e.id}`}>
-                        {savedLabel(e)}
-                      </option>
-                    ))}
+                    {(() => {
+                      // The query's virus first; other viruses' references stay
+                      // reachable under their own heading.
+                      const virus = query?.virus?.name;
+                      const same = saved.filter((e) => !virus || e.virus_name === virus);
+                      const other = saved.filter((e) => virus && e.virus_name !== virus);
+                      const opt = (e: Saved) => (
+                        <option key={e.id} value={`saved:${e.id}`}>
+                          {savedLabel(e)}
+                        </option>
+                      );
+                      return other.length ? (
+                        <>
+                          <optgroup label={virus ?? "Saved"}>{same.map(opt)}</optgroup>
+                          <optgroup label="Other viruses">{other.map(opt)}</optgroup>
+                        </>
+                      ) : (
+                        same.map(opt)
+                      );
+                    })()}
                   </select>
                 </div>
               )}
@@ -272,7 +287,11 @@ function MultiPicker({ view, saved, put, upload, busy }: { view: any; saved: Sav
   const toggle = (key: string) => put({ ref_keys: keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key] });
   const letters = "ABCD";
   const uploads = view.uploads.map((u: any) => `upload:${u.id}`);
-  const pool = Array.from(new Set([...saved.map((s) => `saved:${s.id}`), ...uploads]));
+  // Only references of the query's virus are offered (plus any already picked):
+  // the references of one run must be the same virus.
+  const virus = view.query?.virus?.name;
+  const offered = saved.filter((s) => !virus || s.virus_name === virus || keys.includes(`saved:${s.id}`));
+  const pool = Array.from(new Set([...offered.map((s) => `saved:${s.id}`), ...uploads]));
   return (
     <>
       <p className="p">

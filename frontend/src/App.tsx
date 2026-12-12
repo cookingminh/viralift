@@ -146,7 +146,7 @@ function TopBar({ mode, step, context, onGuide, go }: { mode: string; step: numb
       {tab("crawler", "crawler", "Data crawler")}
       {tab("alias", "aliases", "Alias manager")}
       <div className="right">
-        {context && <span className="s">{context}</span>}
+        {context && <span className="s ctx">{context}</span>}
         {mode === "run" && step > 0 && (
           <span className="steps">
             <span className={st(1)}>1 Setup</span>

@@ -46,7 +46,10 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
 
   return (
     <main className="wrap">
-      <div className="kick">Step 3 of 3 · Results · Export</div>
+      <header className="col" style={{ gap: 6 }}>
+        <div className="kick">Step 3 of 3 · Results · Export</div>
+        <h1 className="h1">Export</h1>
+      </header>
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected="false" onClick={() => go("run/results")}>
           Genome map
@@ -325,6 +328,39 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
           </div>
         </div>
       </section>
+
+      <div className="dlbar" role="region" aria-label="Download">
+        <span className="p">
+          <b>{fmt(view.candidates)}</b> sequences pass the filters
+          {view.left_out.total ? ` · ${fmt(view.left_out.total)} left out` : ""} · {fmt(selected.size)} gene{selected.size === 1 ? "" : "s"}
+          {s.mode === "all" ? " in one file" : ", one file each"}
+        </span>
+        <div style={{ display: "flex", gap: 8, marginLeft: "auto", flexWrap: "wrap" }}>
+          {s.mode === "all" ? (
+            <button className="btn a" disabled={!view.candidates || !!busy} onClick={() => download(`/runs/${run.id}/export/fasta`)}>
+              Download all_genes.fasta ↓
+            </button>
+          ) : exported.length === 0 ? (
+            <span className="s">Pick a gene to export.</span>
+          ) : exported.length === 1 ? (
+            <button className="btn a" onClick={() => download(`/runs/${run.id}/export/fasta?gene=${encodeURIComponent(exported[0].label)}`)}>
+              Download {exported[0].label}.fasta ↓
+            </button>
+          ) : (
+            <button
+              className="btn a"
+              onClick={async () => {
+                for (const g of exported) {
+                  download(`/runs/${run.id}/export/fasta?gene=${encodeURIComponent(g.label)}`);
+                  await new Promise((r) => setTimeout(r, 400));
+                }
+              }}
+            >
+              Download {exported.length} FASTA files ↓
+            </button>
+          )}
+        </div>
+      </div>
     </main>
   );
 }
