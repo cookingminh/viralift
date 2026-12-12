@@ -28,9 +28,9 @@ ViraLift is a desktop app for **Windows** and **macOS**. NCBI BLAST+ is bundled,
 2. The installers are not code-signed, so the system asks once:
    - **Windows:** if SmartScreen says *Windows protected your PC*, click **More info → Run anyway**.
    - **macOS:** drag ViraLift to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security → Open Anyway**.
-3. **Updates:** when a new version is out, ViraLift asks on launch. **Update now** downloads it, checks its signature and restarts.
+3. **Updates:** when a new version is out, ViraLift asks on launch, or check any time under **Settings → Check for updates**. **Update now** downloads it, checks its signature and restarts.
 
-Your alias configs, saved references and settings live outside the app, so updating or reinstalling never touches them:
+Your alias configs, saved references, settings and API keys live outside the app, so updating or reinstalling never touches them:
 
 | OS | Folder |
 |---|---|
@@ -41,7 +41,7 @@ Exported FASTA and TSV files go to your Downloads folder.
 
 ## How a run works
 
-The app has three parts: **Run pipeline**, **Data crawler** and **Alias manager**. Press **?** on any page for a guide to that page.
+The app has three parts, **Run pipeline**, **Data crawler** and **Alias manager**, plus **Settings**. Press **?** on any page for a guide to that page.
 
 ### 1 · Setup
 
@@ -90,9 +90,18 @@ Every edit is saved at once and writes a backup.
 
 ### Data crawler
 
-Fetch genomes for a virus from NCBI by organism or an NCBI search query, with filters for length, date and complete genomes. Downloads are split by species and de-duplicated. The output is a `.gb` file per species that goes straight into a run ([guide](DATA_CRAWLER_GUIDE.md)).
+Fetch genomes for a virus from NCBI by organism or an NCBI search query, with filters for length, date and complete genomes. Downloads are split by species and de-duplicated. The output is a `.gb` file per species that goes straight into a run ([guide](DATA_CRAWLER_GUIDE.md)). NCBI asks for a contact email, which you enter once in Settings.
 
 ![Data crawler: what to fetch, and the fetch panel](docs/screenshots/crawler.png)
+
+### Settings
+
+- **NCBI:** your email and an optional API key, for faster downloads.
+- **LLM alias review:** turn it on and add an OpenAI API key. Keys are stored in `settings.json` in the data folder, readable only by your user account, and are never shown in full again.
+- **Updates:** check for a newer version.
+- **Files:** where your data lives.
+
+![Settings: NCBI, LLM review, updates and files](docs/screenshots/settings.png)
 
 ## Other ways to run
 
@@ -137,7 +146,7 @@ Alias configs, outputs and logs stay in `app/config`, `output` and `logs` on you
 
 ### Optional LLM alias review
 
-Low-confidence alias suggestions can be reviewed by an LLM before you see them. Set `VIRALIFT_LLM_ENABLED=1` and `OPENAI_API_KEY` in `.env` (copy `.env.example`). Only the uncertain alias rows are sent; sequences and GenBank records never are. Everything else works without it.
+Low-confidence alias suggestions can be reviewed by an LLM before you see them. In the app, turn it on under **Settings**. For Docker or the Streamlit app, set `VIRALIFT_LLM_ENABLED=1` and `OPENAI_API_KEY` in `.env` (copy `.env.example`). Only the uncertain alias rows are sent; sequences and GenBank records never are. Everything else works without it.
 
 ## Output
 
