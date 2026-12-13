@@ -70,7 +70,8 @@ export function RecordPanel({
     act(name, async () => {
       const out = await api.post(`/runs/${run.id}/records/${encodeURIComponent(recordId)}/genes/${encodeURIComponent(selected!)}/${name}`);
       toast(out.message, out.ok ? undefined : "e");
-      setDetail(out.gene);
+      // tag it with the record, or the panel reads as stale (dimmed, locked)
+      if (out.gene) setDetail({ ...out.gene, _for: recordId });
       await loadRecord();
       onChanged();
     });
