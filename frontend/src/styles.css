@@ -181,10 +181,10 @@ button.pill { cursor: pointer; }
 .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; padding: 10px 32px; border-bottom: 2px solid var(--ink); background: var(--paper); position: sticky; top: 0; z-index: 20; }
 .nav .brand { display: inline-flex; align-items: center; gap: 9px; font: 600 15px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: -0.01em; margin-right: 8px; text-decoration: none; color: var(--ink); }
 .brand-mark .b { fill: var(--ink); }
-.brand-mark .s { fill: var(--signal); }
-.brand-mark .g { fill: #9a9a9a; }
-:root[data-theme="dark"] .brand-mark .g { fill: #5e5e5e; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-mark .g { fill: #5e5e5e; } }
+.brand-mark .a { stroke: var(--signal); }
+.brand-mark .g { stroke: #9a9a9a; }
+:root[data-theme="dark"] .brand-mark .g { stroke: #5e5e5e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-mark .g { stroke: #5e5e5e; } }
 .nav a.tab { font-size: 13.5px; color: var(--grey); text-decoration: none; min-height: 24px; }
 .nav a.tab:hover { color: var(--ink); }
 .nav a.tab.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--signal); }

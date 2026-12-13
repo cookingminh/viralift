@@ -12,7 +12,7 @@
     font:15px/1.5 Inter, -apple-system, "Segoe UI", system-ui, sans-serif; }
   main { height:100%; display:flex; flex-direction:column; justify-content:center; padding:0 12vw; gap:20px; }
   .kick { display:flex; align-items:center; gap:10px; font:600 15px ui-monospace, "JetBrains Mono", monospace; color:var(--ink); }
-  .kick .b { fill:var(--ink); } .kick .s { fill:var(--signal); } .kick .g { fill:var(--mk); }
+  .kick .b { fill:var(--ink); } .kick .a { stroke:var(--signal); } .kick .g { stroke:var(--mk); }
   h1 { margin:0; font-weight:800; font-size:64px; line-height:1; letter-spacing:-.04em; }
   .bar { height:6px; background:var(--hair); position:relative; overflow:hidden; max-width:520px; }
   .bar b { position:absolute; top:0; bottom:0; width:30%; background:var(--ink); animation:go 1.2s ease-in-out infinite; }
@@ -25,7 +25,7 @@
 </head>
 <body>
 <main>
-  <div class="kick"><svg width="30" height="24" viewBox="0 0 80 64" aria-hidden="true"><path class="b" d="M0 0h16v8H8v48h8v8H0zM80 0H64v8h8v48h-8v8h16z"/><rect class="g" x="20" y="10" width="40" height="6"/><rect class="s" x="20" y="24" width="40" height="16"/><rect class="g" x="20" y="48" width="40" height="6"/></svg>ViraLift</div>
+  <div class="kick"><svg width="30" height="24" viewBox="0 0 80 64" aria-hidden="true"><defs><mask id="vl-cut1" maskUnits="userSpaceOnUse" x="0" y="0" width="80" height="64"><rect width="80" height="64" fill="#fff"/><path d="M46.51 15C44.59 16.33 42.17 17.67 40 19C37.83 20.33 35.41 21.67 33.49 23" fill="none" stroke="#000" stroke-width="9.2"/></mask><mask id="vl-cut2" maskUnits="userSpaceOnUse" x="0" y="0" width="80" height="64"><rect width="80" height="64" fill="#fff"/><path d="M46.51 41C44.59 42.33 42.17 43.67 40 45C37.83 46.33 35.41 47.67 33.49 49" fill="none" stroke="#000" stroke-width="9.2"/></mask></defs><path d="M0 0h16v8H8v48h8v8H0zM80 0H64v8h8v48h-8v8h16z" class="b"/><path d="M26 6C26 7.44 26.71 8.89 27.88 10.33C29.04 11.78 30.98 13.22 33 14.67C35.02 16.11 37.67 17.56 40 19C42.33 20.44 44.98 21.89 47 23.33C49.02 24.78 50.96 26.22 52.12 27.67C53.29 29.11 54 30.56 54 32C54 33.44 53.29 34.89 52.12 36.33C50.96 37.78 49.02 39.22 47 40.67C44.98 42.11 42.33 43.56 40 45C37.67 46.44 35.02 47.89 33 49.33C30.98 50.78 29.04 52.22 27.88 53.67C26.71 55.11 26 56.56 26 58" fill="none" class="g" stroke-width="6" mask="url(#vl-cut1)"/><path d="M54 6C54 7.44 53.29 8.89 52.12 10.33C50.96 11.78 49.02 13.22 47 14.67C44.98 16.11 42.33 17.56 40 19C37.67 20.44 35.02 21.89 33 23.33C30.98 24.78 29.04 26.22 27.88 27.67C26.71 29.11 26 30.56 26 32C26 33.44 26.71 34.89 27.88 36.33C29.04 37.78 30.98 39.22 33 40.67C35.02 42.11 37.67 43.56 40 45C42.33 46.44 44.98 47.89 47 49.33C49.02 50.78 50.96 52.22 52.12 53.67C53.29 55.11 54 56.56 54 58" fill="none" class="a" stroke-width="6" mask="url(#vl-cut2)"/></svg>ViraLift</div>
   <h1>Starting…</h1>
   <div class="bar" id="bar"><b></b></div>
   <p class="s" id="hint">Loading the engine and your alias configs. This takes a few seconds the first time.</p>
