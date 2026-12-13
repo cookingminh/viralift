@@ -67,6 +67,25 @@ export function Results({
     if (sort === "ref") order.sort((a, b) => String(a.ref).localeCompare(String(b.ref)));
     return order;
   }, [view, search, health, sort, refFilter, focus]);
+  // Pass rate per gene over the records shown (filters included), counted as
+  // the run counts it; the run's own numbers when nothing is filtered out.
+  const perGene = useMemo(() => {
+    if (!view) return [];
+    if (records.length === view.records.length || !view.pass_statuses) return view.per_gene;
+    const pass = new Set<string>(view.pass_statuses);
+    return view.genes.map((g: any, i: number) => {
+      let passed = 0;
+      let total = 0;
+      for (const r of records) {
+        const cell = r.cells?.[i];
+        if (!cell || cell[1] === view.absent_status) continue;
+        total += 1;
+        if (pass.has(cell[1])) passed += 1;
+      }
+      return { name: g.name, label: g.label, passed, total };
+    });
+  }, [view, records]);
+
   // Filtered to one reference: draw that reference's genome above the matrix.
   const mapRef = useMemo(() => {
     if (!view?.several || refFilter === "all") return null;
@@ -351,7 +370,7 @@ export function Results({
           genes={mapRef ? mapRef.genes : view.genes}
           refId={mapRef ? mapRef.id : view.reference?.id ?? ""}
           refLength={mapRef ? mapRef.length : view.reference?.length ?? 0}
-          perGene={view.per_gene}
+          perGene={perGene}
           records={records}
           several={view.several}
           selected={sel}

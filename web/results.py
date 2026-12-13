@@ -493,6 +493,9 @@ def results_view(run: Run) -> Dict[str, Any]:
             "summary": summary,
         },
         "per_gene": per_gene,
+        # so the page can count the same way over the records it shows
+        "pass_statuses": sorted(PASS_STATUSES),
+        "absent_status": NOT_IN_SEQUENCE,
         "flags": flags,
         "errors": [{"record": e["record_id"], "error": e["error"]} for e in run.errors],
         "options": run.options,
