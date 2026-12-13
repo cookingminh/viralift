@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api, bytes, fmt, pct } from "../api";
 import { useChrome } from "../App";
-import { MultiRefMap, RefMap } from "../maps";
-import { Banner, Dot, Drop, Seg, Slider, Spinner, Toggle, useAction } from "../ui";
+import { ReferenceCompare } from "../compare";
+import { RefMap } from "../maps";
+import { Banner, Dot, Drop, Slider, Spinner, Toggle, useAction } from "../ui";
 import type { RunState } from "./Run";
 
 type Saved = { id: string; virus_name: string; length: number; genes: number; default?: boolean; description?: string };
@@ -108,7 +109,7 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
       </div>
 
       {!several && preview && <ReferencePreview preview={preview} put={put} />}
-      {several && multi && <MultiPreview view={view} />}
+      {several && multi?.cards?.length > 1 && multi.pairs && <ReferenceCompare cards={multi.cards} pairs={multi.pairs} min={multi.boundary_min_nt ?? 15} query={multi.query} />}
 
       {Boolean(query || refs.length) && <RunOptions options={view.options} put={put} />}
 
@@ -321,134 +322,6 @@ function LibraryMenu(props: { saved: Saved[]; uploads: { id: string; name: strin
         </div>
       )}
     </div>
-  );
-}
-
-function MultiPreview({ view }: { view: any }) {
-  const multi = view.multi;
-  const cards = multi.cards ?? [];
-  const pairs = multi.pairs ?? [];
-  const [pairKey, setPairKey] = useState<string>("");
-  const [onlyDiff, setOnlyDiff] = useState(true);
-  const pair = pairs.find((p: any) => `${p.a}${p.b}` === pairKey) ?? pairs[0];
-  const diffGenes = pair ? pair.genes.filter((g: any) => g.kind !== "same") : [];
-  const shown = pair ? (onlyDiff ? diffGenes : pair.genes) : [];
-  const shownRefs = pair ? cards.filter((c: any) => c.letter === pair.a || c.letter === pair.b) : cards;
-  return (
-    <section className="sec">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-        <h2 className="h2">Your references and how they differ</h2>
-        <span className="s">
-          {cards.length} references · {cards[0]?.feature_type} genes · named by {cards[0]?.alias ?? "no alias config yet"}
-        </span>
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 24 }}>
-        {cards.map((c: any, i: number) => (
-          <div key={c.letter} className="col" style={{ gap: 4 }}>
-            <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-              <span className="big" style={{ fontSize: 24 }}>
-                {c.letter}
-              </span>
-              <span className={`pill ${i === 0 ? "f" : "g"}`}>{i === 0 ? "Main" : "Extra"}</span>
-            </div>
-            <b>{c.strain !== c.label ? `${c.strain} · ${c.label}` : c.label}</b>
-            <span className="s">
-              {c.genes.length} {c.feature_type} genes · {fmt(c.length)} bp
-            </span>
-          </div>
-        ))}
-      </div>
-      {cards.length < 2 && <Banner tone="k">Add another reference to compare.</Banner>}
-      {pair && (
-        <>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}>
-            <span className="lbl">Pair to compare</span>
-            <Seg value={`${pair.a}${pair.b}`} onChange={setPairKey} options={pairs.map((p: any) => ({ value: `${p.a}${p.b}`, label: `${p.a} · ${p.b}` }))} />
-            <span className="lbl" style={{ marginLeft: 16 }}>
-              Show
-            </span>
-            <Seg
-              value={onlyDiff ? "diff" : "all"}
-              onChange={(v) => setOnlyDiff(v === "diff")}
-              options={[
-                { value: "diff", label: `Differences · ${diffGenes.length}` },
-                { value: "all", label: `All genes · ${pair.genes.length}` },
-              ]}
-            />
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 16 }}>
-            <div>
-              <div className="big">{pair.identity != null ? pct(pair.identity * 100) : "—"}</div>
-              <div className="s">protein identity over the shared genes</div>
-            </div>
-            <div>
-              <div className="big">{pair.shared}</div>
-              <div className="s">genes in both</div>
-            </div>
-            <div>
-              <div className={`big${pair.boundary.length ? " o" : ""}`}>{pair.boundary.length}</div>
-              <div className="s">gene{pair.boundary.length === 1 ? "" : "s"} with different boundaries</div>
-            </div>
-            <div>
-              <div className="big">{pair.only_a.length + pair.only_b.length}</div>
-              <div className="s">genes only one has</div>
-            </div>
-          </div>
-          <div className="col" style={{ gap: 8 }}>
-            <div style={{ overflowX: "auto" }}>
-              <MultiRefMap refs={shownRefs} pairs={pairs} diff={pair.boundary} />
-            </div>
-            <div className="legend">
-              <span>One row per reference, lined up on the main one.</span>
-              <span>Ribbons join the same gene: darker = closer proteins.</span>
-              <span style={{ color: "var(--signal-text)", fontWeight: 600 }}>Orange: the gene starts or ends somewhere else.</span>
-              <span>Hover a gene for its coordinates.</span>
-            </div>
-          </div>
-          {shown.length > 0 ? (
-            <div style={{ overflowX: "auto" }}>
-              <table className="mx tl">
-                <thead>
-                  <tr>
-                    <th style={{ width: "20%" }}>Gene</th>
-                    <th style={{ width: "20%" }}>Protein identity</th>
-                    <th>Difference</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((g: any) => (
-                    <tr key={g.name}>
-                      <th scope="row" style={{ fontWeight: 600 }}>
-                        {g.name}
-                      </th>
-                      <td>{g.identity != null ? pct(g.identity * 100) : "—"}</td>
-                      <td>
-                        <Dot m={g.kind === "boundary" || g.kind.startsWith("only") ? "l" : g.kind === "same" ? "d" : "t"} />
-                        &nbsp; {g.kind === "boundary" ? "Different boundaries — " : g.kind === "divergent" ? "Sequence differs — " : ""}
-                        {g.describe}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="s">No differences beyond sequence identity for this pair.</p>
-          )}
-          {pair.boundary.length > 0 && (
-            <Banner>
-              {pair.boundary.length} gene{pair.boundary.length > 1 ? "s start or end" : " starts or ends"} at different places in {pair.a} and {pair.b}: <b>{pair.boundary.join(", ")}</b>. Lengths may differ between records.
-            </Banner>
-          )}
-          {pair.redundant && <Banner tone="k">{pair.a} and {pair.b} are nearly identical.</Banner>}
-          {multi.query && (
-            <p className="s">
-              Query: {fmt(multi.query.records)} records · {fmt(multi.query.full)} near full length · {fmt(multi.query.partial)} partial.
-            </p>
-          )}
-        </>
-      )}
-    </section>
   );
 }
 

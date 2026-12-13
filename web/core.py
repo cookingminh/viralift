@@ -64,7 +64,7 @@ from app.src.features.multi_ref import (
     reference_set_problems,
 )
 from app.src.features.ref_loader import prepare_reference_features
-from app.src.features.reference_compare import compare_references, describe
+from app.src.features.reference_compare import BOUNDARY_AA, compare_references, describe
 from app.src.io.genbank_parser import _LOOKUP_QUALIFIER_KEYS, load_genbank_records, load_single_genbank
 from app.src.io.run_logger import (
     log_alias_added,
@@ -481,12 +481,14 @@ def compare_payload(references: List[Reference]) -> Dict[str, Any]:
                     "b": list(g.b) if g.b else None,
                     "start_shift_nt": g.start_shift * 3,
                     "end_shift_nt": g.end_shift * 3,
+                    "a_holders": list(g.a_holders),
+                    "b_holders": list(g.b_holders),
                     "describe": describe(g, letters[a], letters[b]),
                 }
                 for g in pair.genes
             ],
         })
-    return {"pairs": pairs}
+    return {"pairs": pairs, "boundary_min_nt": BOUNDARY_AA * 3}
 
 
 def reference_card(ref: Reference, index: int) -> Dict[str, Any]:
