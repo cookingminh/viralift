@@ -152,9 +152,6 @@ export function Guide({ page, onClose }: { page: string; onClose: () => void }) 
           </tbody>
         </table>
       )}
-      <p className="s">
-        Press <span className="kb">?</span> anywhere to open this guide.
-      </p>
     </Dialog>
   );
 }
