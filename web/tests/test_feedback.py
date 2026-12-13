@@ -58,7 +58,7 @@ def test_refusals_and_off(service, monkeypatch):
     monkeypatch.setattr(feedback, "FEEDBACK_KEY", "wrong")
     with pytest.raises(ValueError, match="Not accepted"):
         feedback.send({"message": "hi"}, "0.4.0")
-    monkeypatch.delenv("VIRALIFT_FEEDBACK_URL")
+    monkeypatch.setenv("VIRALIFT_FEEDBACK_URL", "")         # off
     assert not feedback.configured()
     with pytest.raises(ValueError, match="not set up"):
         feedback.send({"message": "hi"}, "0.4.0")

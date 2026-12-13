@@ -18,8 +18,9 @@ import urllib.request
 from typing import Any, Dict
 
 # The deployed Apps Script web app (".../exec"). Empty: feedback is off and the
-# button is hidden. VIRALIFT_FEEDBACK_URL overrides it (testing).
-FEEDBACK_URL = ""
+# button is hidden. VIRALIFT_FEEDBACK_URL overrides it (set it empty to turn
+# feedback off, or to another deployment to test).
+FEEDBACK_URL = "https://script.google.com/macros/s/AKfycbyFEcQjhT_21PmziTnBV5JGeGr899jOdQqnzwjjmslCCBqIHuS5cGUnfGowNYxljJ35/exec"
 # Must match APP_KEY in feedback/Code.gs. Ships inside the app, so not a secret.
 FEEDBACK_KEY = "vlfb_hykP3ueCtb9HgED9lbEkdmij"
 
@@ -30,7 +31,8 @@ DATA_URL = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 
 
 def url() -> str:
-    return os.environ.get("VIRALIFT_FEEDBACK_URL", FEEDBACK_URL).strip()
+    value = os.environ.get("VIRALIFT_FEEDBACK_URL")
+    return (FEEDBACK_URL if value is None else value).strip()
 
 
 def configured() -> bool:
