@@ -96,6 +96,12 @@ function FeedbackDialog({ draft, shot, onClose }: { draft: Draft; shot: string |
   const [log, setLog] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pasted, setPasted] = useState(0);
+  useEffect(() => {
+    if (!pasted) return;
+    const t = window.setTimeout(() => setPasted(0), 2000);
+    return () => window.clearTimeout(t);
+  }, [pasted]);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -105,28 +111,42 @@ function FeedbackDialog({ draft, shot, onClose }: { draft: Draft; shot: string |
       .catch(() => {});
   }, []);
 
-  const addFiles = async (files: FileList | File[]) => {
+  const addFiles = async (files: FileList | File[]): Promise<number> => {
     const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
     const room = MAX_IMAGES - images.length;
-    if (!list.length) return;
-    if (room <= 0) return setError(`Up to ${MAX_IMAGES} images.`);
+    if (!list.length) return 0;
+    if (room <= 0) {
+      setError(`Up to ${MAX_IMAGES} images: remove one first.`);
+      return 0;
+    }
     try {
       const added = await Promise.all(list.slice(0, room).map(async (f) => shrink(await readFile(f))));
       setImages((cur) => [...cur, ...added].slice(0, MAX_IMAGES));
       setError(list.length > room ? `Up to ${MAX_IMAGES} images: ${list.length - room} not added.` : null);
+      return added.length;
     } catch {
       setError("That file could not be read as an image.");
+      return 0;
     }
   };
 
-  // Paste a screenshot straight into the dialog.
+  // An image on the clipboard (a screenshot copied with Cmd+Ctrl+Shift+4 or
+  // Win+Shift+S, or an image copied from another app) pasted anywhere in the
+  // dialog, the message box included, is attached instead of typed.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      const files = Array.from(e.clipboardData?.files ?? []);
-      if (files.some((f) => f.type.startsWith("image/"))) {
-        e.preventDefault();
-        addFiles(files);
-      }
+      const data = e.clipboardData;
+      if (!data) return;
+      // Safari and the desktop app's webview list a pasted image under items
+      // rather than files.
+      const fromItems = Array.from(data.items ?? [])
+        .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+        .map((item) => item.getAsFile())
+        .filter((f): f is File => !!f);
+      const images = fromItems.length ? fromItems : Array.from(data.files ?? []).filter((f) => f.type.startsWith("image/"));
+      if (!images.length) return;
+      e.preventDefault(); // no file name typed into the message
+      addFiles(images).then((n) => n && setPasted(Date.now()));
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -177,7 +197,7 @@ function FeedbackDialog({ draft, shot, onClose }: { draft: Draft; shot: string |
             autoFocus
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder={type === "bug" ? "What happened, and what did you expect?" : type === "alias" ? "Gene names to add or fix, and for which virus" : "What would help?"}
+            placeholder={(type === "bug" ? "What happened, and what did you expect?" : type === "alias" ? "Gene names to add or fix, and for which virus" : "What would help?") + " Paste a screenshot here to attach it."}
           />
         </div>
         <div className="fld">
@@ -186,7 +206,7 @@ function FeedbackDialog({ draft, shot, onClose }: { draft: Draft; shot: string |
         </div>
         <div className="fld">
           <label>
-            Images · {images.length}/{MAX_IMAGES}
+            Images · {images.length}/{MAX_IMAGES} <span className={`saved${pasted ? " on" : ""}`}>✓ Image pasted</span>
           </label>
           <div className="fb-images">
             {images.map((src, i) => (
