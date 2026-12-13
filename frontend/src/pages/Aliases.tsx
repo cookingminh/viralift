@@ -87,6 +87,7 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
                     · changes save automatically
                   </span>
                 </div>
+                {detail.pack && <PackBar pack={detail.pack} edit={edit} busy={busy} />}
                 <div className="tabs" role="tablist">
                   {(
                     [
@@ -214,6 +215,96 @@ function GeneStrip({ map, names, picked, onPick }: { map: any; names: Set<string
   );
 }
 
+/** Where this virus's aliases stand against the ViraLift alias pack: the
+ * user's changes, what the last update brought, and conflicts to decide. */
+function PackBar({ pack, edit, busy }: { pack: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
+  const [confirm, setConfirm] = useState(false);
+  const u = pack.update;
+  const parts = u
+    ? [
+        u.added && `+${u.added} alias${u.added > 1 ? "es" : ""}`,
+        u.genes && `+${u.genes} gene${u.genes > 1 ? "s" : ""}`,
+        u.moved && `${u.moved} moved`,
+        u.removed && `${u.removed} removed`,
+        u.renamed && `${u.renamed} renamed`,
+      ].filter(Boolean)
+    : [];
+  return (
+    <div className="pack">
+      <div className="pack-line">
+        <span>
+          <b>ViraLift alias pack{pack.version ? ` ${pack.version}` : ""}</b>
+          <span className="s"> · {pack.changes ? `${pack.changes} change${pack.changes > 1 ? "s" : ""} of yours` : "no changes of yours"}</span>
+        </span>
+        {pack.changes > 0 && (
+          <button className="btn g" onClick={() => setConfirm(true)} disabled={!!busy}>
+            Revert all to ViraLift
+          </button>
+        )}
+      </div>
+      {u && parts.length > 0 && (
+        <div className="pack-note">
+          <span>
+            Updated with ViraLift {u.version}: {parts.join(" · ")}. New aliases are marked <span className="mini-tag new">New</span>
+          </span>
+          <button className="btn g" onClick={() => edit("dismiss_update")}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {pack.conflicts.length > 0 && (
+        <div className="pack-conflicts">
+          <b>
+            {pack.conflicts.length} need{pack.conflicts.length > 1 ? "" : "s"} your decision
+          </b>
+          <span className="s">Your mapping is used until you choose.</span>
+          {pack.conflicts.map((c: any) => (
+            <div key={c.name} className="conflict-row">
+              <span className="mono">{c.name}</span>
+              <span>
+                Yours: <b>{c.mine ?? "removed"}</b>
+              </span>
+              <span>
+                ViraLift: <b>{c.viralift}</b>
+              </span>
+              <span className="conflict-actions">
+                <button className="btn sm" disabled={!!busy} onClick={() => edit("resolve_conflict", { name: c.name, choice: "mine" })}>
+                  Keep mine
+                </button>
+                <button className="btn sm" disabled={!!busy} onClick={() => edit("resolve_conflict", { name: c.name, choice: "viralift" })}>
+                  Use ViraLift’s
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {confirm && (
+        <Dialog title="Revert to ViraLift?" onClose={() => setConfirm(false)} width={480}>
+          <h2 className="h2">Revert all to ViraLift?</h2>
+          <p className="p">
+            Your {pack.changes} change{pack.changes > 1 ? "s" : ""} to this virus’s aliases are undone. A backup is kept.
+          </p>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              className="btn a"
+              onClick={async () => {
+                await edit("revert_virus");
+                setConfirm(false);
+              }}
+            >
+              Revert
+            </button>
+            <button className="btn" onClick={() => setConfirm(false)}>
+              Cancel
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
 function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -247,6 +338,12 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
   }, [picked]);
 
   const current = detail.canonicals.find((c: any) => c.name === picked);
+  // Against the ViraLift alias pack (desktop / data folder only).
+  const pack = detail.pack;
+  const changed = (gene: string) => !!pack && ((pack.yours[gene]?.length ?? 0) > 0 || (pack.removed[gene]?.length ?? 0) > 0);
+  const yours = useMemo(() => new Set<string>(current && pack ? pack.yours[current.name] ?? [] : []), [pack, current]);
+  const fresh = useMemo(() => new Set<string>(pack ? pack.new : []), [pack]);
+  const removedHere: string[] = current && pack ? pack.removed[current.name] ?? [] : [];
   const groups = current ? groupAliases(current.aliases) : [];
   const visible = query && current && !current.name.toLowerCase().includes(query) ? groups.filter((g) => g.some((a) => a.toLowerCase().includes(query))) : groups;
   const tickedNames = groups.filter((g) => ticked.has(g[0])).flat();
@@ -314,6 +411,7 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
                 <button key={c.name} role="option" aria-selected={c.name === picked} className={`gene-row${c.name === picked ? " on" : ""}`} onClick={() => setPicked(c.name)}>
                   <span className="gene-name">
                     <Highlight text={c.name} q={query} />
+                    {pack && (pack.genes_yours.includes(c.name) ? <span className="mini-tag yours">Yours</span> : changed(c.name) ? <span className="mini-dot" title="Changed by you" /> : null)}
                   </span>
                   <span className="s">{query && hits ? `${hits} match${hits > 1 ? "es" : ""}` : c.aliases.length}</span>
                 </button>
@@ -341,6 +439,11 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
                       }}
                     >
                       Undo remove
+                    </button>
+                  )}
+                  {pack && changed(current.name) && !pack.genes_yours.includes(current.name) && (
+                    <button className="btn g" onClick={() => edit("revert_gene", { canonical: current.name })} disabled={!!busy}>
+                      Revert to ViraLift
                     </button>
                   )}
                   <button className="btn g quiet-danger" onClick={() => setConfirm(current.name)}>
@@ -417,6 +520,8 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
                         <span>
                           <Highlight text={g[0]} q={query} />
                           {g.length > 1 && <span className="s"> · {g.slice(1).join(" · ")}</span>}
+                          {pack && !pack.genes_yours.includes(current.name) && g.some((a) => yours.has(a)) && <span className="mini-tag yours">Yours</span>}
+                          {pack && g.some((a) => fresh.has(a)) && <span className="mini-tag new">New</span>}
                         </span>
                       </label>
                       <button className="btn g row-action" onClick={() => remove(g)} disabled={!!busy}>
@@ -427,6 +532,19 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
                 })}
                 {visible.length === 0 && <p className="s">{current.aliases.length ? "No alias of this gene matches the search." : "No aliases yet: add the names labs use for this gene."}</p>}
               </div>
+              {removedHere.length > 0 && (
+                <div className="removed-list">
+                  <span className="lbl">Removed by you · {removedHere.length}</span>
+                  {removedHere.map((a: string) => (
+                    <div key={a} className="alias-row removed">
+                      <span>{a}</span>
+                      <button className="btn g row-action" onClick={() => edit("restore_aliases", { names: [a] })} disabled={!!busy}>
+                        Restore
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </section>

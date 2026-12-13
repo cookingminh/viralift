@@ -90,6 +90,12 @@ Each virus has its own alias config: a set of canonical gene names, each with it
 
 Changes save automatically, with a backup.
 
+**Your aliases and ViraLift's.** Every version ships an *alias pack*. Your changes are kept apart from it, so an update brings the pack's new aliases without undoing yours:
+
+- aliases you added are tagged **Yours**, pack aliases you removed are listed with **Restore**, and new ones from the latest update are tagged **New**;
+- **Revert to ViraLift** undoes your changes for one gene or the whole virus;
+- if you and the pack map the same name to different genes, your mapping is used and the name is listed under *needs your decision* (**Keep mine** / **Use ViraLift's**).
+
 ![Alias manager: canonical genes and their aliases](docs/screenshots/aliases.png)
 
 ### Data crawler
@@ -172,6 +178,7 @@ An LLM can suggest canonical names for the uncertain names in the Names step. In
   - A `vX.Y.Z` tag is published as `X.Y.Z`, `X.Y` and `latest`.
   - Each image pins the Python base image by digest, BLAST+ by its Debian version, and the Python packages by `ui/requirements.lock`.
 - **Citing a result:** report the version, or the image digest (`docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/cookingminh/viralift:0.2.0`). Also report the alias config's fingerprint, since alias configs change as people use the app. The validation run manifest records it.
+- **Alias pack:** the configs in `app/config` are the pack every release ships. Edit them from a checkout (`python -m web --repo-data`, or the Streamlit app), commit, release. Installed apps merge the change into each user's configs at the next start ([how](docs/ALIAS_PACK.md)). To rename a gene, add `"renamed_genes": {"old": "new"}` to the config so users' aliases follow.
 - **Making a release:**
   1. Set the same version in `pyproject.toml` and `frontend/package.json`, and merge.
   2. Run `pytest` locally: tests that need the sample genomes in `app/data` are skipped in CI.

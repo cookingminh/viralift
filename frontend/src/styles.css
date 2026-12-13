@@ -383,3 +383,20 @@ g:hover > .gs:not(.on):not(.unknown) { fill: var(--mute); }
 .path-actions .btn.g { min-height: 26px; padding: 0 6px; font-size: 12.5px; }
 .update-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--panel); border-left: 3px solid var(--signal); }
 .left-out-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+/* alias pack */
+.pack { display: flex; flex-direction: column; gap: 10px; }
+.pack-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.pack-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; padding: 8px 12px; background: var(--panel); border-left: 3px solid var(--ink); }
+.pack-conflicts { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-left: 3px solid var(--signal); background: var(--panel); font-size: 13px; }
+.conflict-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(110px, auto) minmax(130px, auto) auto; gap: 14px; align-items: center; padding: 6px 0; border-top: 1px solid var(--hair); }
+.conflict-actions { display: flex; gap: 6px; }
+.mini-tag { display: inline-block; margin-left: 8px; font: 600 10px Inter, sans-serif; letter-spacing: .03em; padding: 1px 5px; border: 1.2px solid var(--ink); color: var(--ink); vertical-align: 1px; }
+.mini-tag.new { border-color: var(--signal-text); color: var(--signal-text); }
+.mini-dot { display: inline-block; width: 6px; height: 6px; margin-left: 8px; background: var(--ink); border-radius: 50%; vertical-align: 2px; }
+.removed-list { display: flex; flex-direction: column; margin-top: 6px; }
+.removed-list .lbl { font-size: 11.5px; font-weight: 600; color: var(--ink-4); padding: 6px 0; }
+.alias-row.removed span { text-decoration: line-through; color: var(--grey); }
+.alias-row.removed .row-action { visibility: visible; color: var(--ink); }
+.alias-row.removed .row-action:hover { color: var(--signal-text); }
+.alias-row.removed { padding-left: 4px; }
