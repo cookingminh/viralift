@@ -94,7 +94,7 @@ def text_path(text, x, baseline, size, color):
     return f'<path d="{pen.getCommands()}" fill="{color}"/>', cx * s
 
 
-def icon_svg(size=1024, pad=64, radius=200, with_text=True, scale=None):
+def icon_svg(size=1024, pad=64, radius=200, with_text=False, scale=None):
     """Dark rounded-square app icon; with_text puts the name under the mark."""
     inner = size - 2 * pad
     body = f'<rect x="{pad}" y="{pad}" width="{inner}" height="{inner}" rx="{radius}" fill="#111111"/>'
@@ -110,10 +110,6 @@ def icon_svg(size=1024, pad=64, radius=200, with_text=True, scale=None):
     return svg(size, size, body + placed(DARK, size / 2 - 40 * s, top, s) + path)
 
 
-# Below this size the name would be a few pixels tall, so the icon is the mark alone.
-TEXT_MIN = 128
-
-
 def desktop_icons(out=REPO / "desktop/src-tauri/icons"):
     """Render the Tauri icon set (needs rsvg-convert and Pillow)."""
     import io
@@ -121,10 +117,10 @@ def desktop_icons(out=REPO / "desktop/src-tauri/icons"):
 
     from PIL import Image
 
-    srcs = {True: icon_svg(with_text=True), False: icon_svg(with_text=False)}
+    src = icon_svg()
 
     def render(n):
-        svgtext = srcs[n >= TEXT_MIN]
+        svgtext = src
         png = subprocess.run(["rsvg-convert", "-w", str(n), "-h", str(n)],
                              input=svgtext.encode(), capture_output=True, check=True).stdout
         return Image.open(io.BytesIO(png)).convert("RGBA")
@@ -146,8 +142,7 @@ def main():
     for name, p in (("mark", LIGHT), ("mark-dark", DARK)):
         (HERE / f"{name}.svg").write_text(svg(80, 64, mark_body(p)))
 
-    (HERE / "icon.svg").write_text(icon_svg(with_text=True))
-    (HERE / "icon-mark.svg").write_text(icon_svg(with_text=False))
+    (HERE / "icon.svg").write_text(icon_svg())
     (HERE / "favicon.svg").write_text(icon_svg(64, 0, 14, with_text=False, scale=0.62))
 
     def stacked(p, size=27):
