@@ -5,6 +5,7 @@ import { AliasManager } from "./pages/Aliases";
 import { Crawler } from "./pages/Crawler";
 import { RunFlow } from "./pages/Run";
 import { Settings } from "./pages/Settings";
+import { FeedbackHost, openFeedback } from "./Feedback";
 
 // ── tiny hash router ─────────────────────────────────────────────────────
 
@@ -65,7 +66,7 @@ type Chrome = { context: string; step: number; guide: string };
 const ChromeCtx = createContext<(c: Partial<Chrome>) => void>(() => {});
 export const useChrome = () => useContext(ChromeCtx);
 
-export type AppInfo = { version: string; data_dir: string | null; blast: boolean; llm: boolean; registry: string; desktop?: boolean };
+export type AppInfo = { version: string; data_dir: string | null; blast: boolean; llm: boolean; registry: string; desktop?: boolean; feedback?: boolean };
 const InfoCtx = createContext<AppInfo | null>(null);
 export const useAppInfo = () => useContext(InfoCtx);
 
@@ -105,6 +106,7 @@ export default function App() {
           )}
           {mode === "settings" ? <Settings /> : mode === "crawler" ? <Crawler go={go} /> : mode === "alias" ? <AliasManager parts={parts} go={go} /> : <RunFlow parts={parts} go={go} />}
           {guide && <Guide page={mode === "run" ? chrome.guide : mode} onClose={() => setGuide(false)} />}
+          {info?.feedback && <FeedbackHost />}
         </div>
       </ChromeCtx.Provider>
     </InfoCtx.Provider>
@@ -125,6 +127,7 @@ function ThemeButton() {
 }
 
 function TopBar({ mode, onGuide, go }: { mode: string; onGuide: () => void; go: (p: string) => void }) {
+  const info = useAppInfo();
   const tab = (key: string, path: string, label: ReactNode) => (
     <a
       href={`#/${path}`}
@@ -147,6 +150,13 @@ function TopBar({ mode, onGuide, go }: { mode: string; onGuide: () => void; go: 
       {tab("alias", "aliases", "Alias manager")}
       {tab("settings", "settings", "Settings")}
       <div className="right">
+        {info?.feedback && (
+          <button className="theme-btn" aria-label="Send feedback" title="Send feedback" onClick={() => openFeedback()}>
+            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.5 3h11v7.5h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
         <ThemeButton />
         <button className="qbtn" aria-label="Guide" title="Guide (?)" onClick={onGuide}>
           ?

@@ -117,6 +117,10 @@ Fetch genomes for a virus from NCBI by organism or an NCBI search query, with fi
 
 ![Settings: NCBI, LLM review, updates and files](docs/screenshots/settings.png)
 
+### Feedback
+
+The speech-bubble button in the top bar sends a bug report, an alias request or an idea to the ViraLift team, with a screenshot of the app attached (remove it, or add up to four images by pasting or dropping them). **Suggest to ViraLift** in the Alias manager sends your alias changes the same way. The app version and OS go with it; sequences and GenBank files never do. Reports reach the team by email through a small Google Apps Script ([setup](feedback/README.md)).
+
 ## Other ways to run
 
 ### From source (web app)
@@ -194,6 +198,7 @@ viralift/
 ├── frontend/      React + TypeScript UI
 ├── desktop/       Tauri desktop app: window, bundled engine and BLAST+, updater
 ├── gbcrawler/     NCBI fetch and split (Data crawler)
+├── feedback/      Google Apps Script that receives in-app feedback
 ├── ui/            Streamlit app (Docker image)
 ├── validation/    benchmark harnesses and notebooks
 └── docs/          design notes, validation reports, screenshots

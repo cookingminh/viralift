@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.src.paths import DATA_DIR, REGISTRY_PATH
 from ui.reference_library import list_references
 from web import __version__, core, jobs, library, results
+from web import feedback
 from web import settings as app_settings
 from web.core import StepError
 
@@ -65,6 +66,7 @@ def app_info() -> Dict[str, Any]:
         "blast": core.blast_available(),
         "llm": core.llm_available(),
         "desktop": os.environ.get("VIRALIFT_DESKTOP") == "1",
+        "feedback": feedback.configured(),
     }
 
 
@@ -85,6 +87,11 @@ def put_settings(body: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
 @app.post("/api/settings/test")
 def test_settings_key(body: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
     return app_settings.test_key(body)
+
+
+@app.post("/api/feedback")
+def send_feedback(body: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
+    return feedback.send(body, _version())
 
 
 @app.get("/api/update")

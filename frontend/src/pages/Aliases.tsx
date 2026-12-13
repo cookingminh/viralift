@@ -1,7 +1,8 @@
 // Alias manager (C13 canonical aliases · C14 other tabs and dialogs)
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, download, fmt } from "../api";
-import { useChrome } from "../App";
+import { useAppInfo, useChrome } from "../App";
+import { openFeedback } from "../Feedback";
 import { lanes } from "../maps";
 import { Check, Dialog, Seg, Spinner, useAction, useToast } from "../ui";
 
@@ -87,7 +88,7 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
                     · changes save automatically
                   </span>
                 </div>
-                {detail.pack && <PackBar pack={detail.pack} edit={edit} busy={busy} />}
+                {detail.pack && <PackBar virus={detail.virus} pack={detail.pack} edit={edit} busy={busy} />}
                 <div className="tabs" role="tablist">
                   {(
                     [
@@ -217,8 +218,17 @@ function GeneStrip({ map, names, picked, onPick }: { map: any; names: Set<string
 
 /** Where this virus's aliases stand against the ViraLift alias pack: the
  * user's changes, what the last update brought, and conflicts to decide. */
-function PackBar({ pack, edit, busy }: { pack: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
+function PackBar({ virus, pack, edit, busy }: { virus: string; pack: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
   const [confirm, setConfirm] = useState(false);
+  const info = useAppInfo();
+  // The user's changes, as text the team can apply to the pack.
+  const suggest = () => {
+    const lines: string[] = [];
+    for (const [gene, names] of Object.entries(pack.yours as Record<string, string[]>)) lines.push(`${gene}: + ${names.join(" · ")}`);
+    for (const [gene, names] of Object.entries(pack.removed as Record<string, string[]>)) lines.push(`${gene}: − ${names.join(" · ")}`);
+    for (const gene of pack.genes_yours as string[]) lines.push(`New gene: ${gene}`);
+    openFeedback({ type: "alias", message: `Alias changes for ${virus} (pack ${pack.version ?? "?"}):\n${lines.join("\n")}\n\nWhy: ` });
+  };
   const u = pack.update;
   const parts = u
     ? [
@@ -237,9 +247,16 @@ function PackBar({ pack, edit, busy }: { pack: any; edit: (op: string, b?: objec
           <span className="s"> · {pack.changes ? `${pack.changes} change${pack.changes > 1 ? "s" : ""} of yours` : "no changes of yours"}</span>
         </span>
         {pack.changes > 0 && (
-          <button className="btn g" onClick={() => setConfirm(true)} disabled={!!busy}>
-            Revert all to ViraLift
-          </button>
+          <span className="row" style={{ gap: 4 }}>
+            {info?.feedback && (
+              <button className="btn g" onClick={suggest}>
+                Suggest to ViraLift
+              </button>
+            )}
+            <button className="btn g" onClick={() => setConfirm(true)} disabled={!!busy}>
+              Revert all to ViraLift
+            </button>
+          </span>
         )}
       </div>
       {u && parts.length > 0 && (
