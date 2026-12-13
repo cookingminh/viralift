@@ -206,12 +206,15 @@ export function Results({
     });
   const checkLine =
     n.checked > 0
-      ? `${fmt(n.check_counts.confirmed ?? 0)} of ${fmt(n.checked)} annotated genes match the reference` +
-        Object.entries(n.check_counts)
-          .filter(([k]) => k !== "confirmed")
-          .map(([k, v]) => ` · ${fmt(v as number)} ${k.replace(/_/g, " ")}`)
-          .join("") +
-        (n.replaced > 0 ? `; tblastn’s placement is used for ${fmt(n.replaced)}` : "")
+      ? {
+          main: `${fmt(n.check_counts.confirmed ?? 0)} of ${fmt(n.checked)} annotated genes match the reference`,
+          rest: [
+            ...Object.entries(n.check_counts)
+              .filter(([k]) => k !== "confirmed")
+              .map(([k, v]) => `${fmt(v as number)} ${k.replace(/_/g, " ")}`),
+            ...(n.replaced > 0 ? [`tblastn’s placement used for ${fmt(n.replaced)}`] : []),
+          ],
+        }
       : null;
   const counts = {
     review: view.records.filter((r: any) => r.health === "needs_review" || r.health === "no_genes").length,
@@ -273,19 +276,45 @@ export function Results({
             </button>
           )}
         </div>
-        {(checkLine || n.partial_records > 0) && (
-          <p className="s">
+        {(checkLine || n.partial_records > 0 || view.several) && (
+          <dl className="run-meta">
             {checkLine && (
-              <>
-                <b style={{ color: "var(--ink)" }}>Annotation check:</b> {checkLine}.{" "}
-              </>
+              <div>
+                <dt>Annotation check</dt>
+                <dd>
+                  <span>
+                    {checkLine.main}
+                    {checkLine.rest.length > 0 && <span className="s"> · {checkLine.rest.join(" · ")}</span>}
+                  </span>
+                </dd>
+              </div>
             )}
             {n.partial_records > 0 && (
-              <>
-                <b style={{ color: "var(--ink)" }}>{fmt(n.partial_records)} partial records</b>: {fmt(n.absent)} genes outside the sequence are not counted.
-              </>
+              <div>
+                <dt>Partial records</dt>
+                <dd>
+                  <span>
+                    {fmt(n.partial_records)} records<span className="s"> · {fmt(n.absent)} genes outside the sequence are not counted</span>
+                  </span>
+                </dd>
+              </div>
             )}
-          </p>
+            {view.several && (
+              <div>
+                <dt>References</dt>
+                <dd>
+                  {view.references.cards.map((c: any) => (
+                    <span key={c.letter} className="run-ref">
+                      <b>{c.letter}</b> {c.label} <span className="s">· {fmt(c.records)} record{c.records === 1 ? "" : "s"}</span>
+                    </span>
+                  ))}
+                  <button className="linkbtn run-meta-act" aria-expanded={showRefs} onClick={() => setShowRefs(!showRefs)}>
+                    {showRefs ? "Hide references summary" : "View references summary"}
+                  </button>
+                </dd>
+              </div>
+            )}
+          </dl>
         )}
         {n.failed > 0 && (
           <Banner tone="e">
@@ -306,14 +335,6 @@ export function Results({
               </ul>
             )}
           </Banner>
-        )}
-        {view.several && (
-          <p className="s">
-            {view.references.cards.map((c: any) => `${c.letter} · ${c.label} · ${fmt(c.records)} record${c.records === 1 ? "" : "s"}`).join("   ")}{" "}
-            <a href="#" onClick={(e) => (e.preventDefault(), setShowRefs(!showRefs))}>
-              {showRefs ? "Hide references" : "References used"}
-            </a>
-          </p>
         )}
       </div>
 

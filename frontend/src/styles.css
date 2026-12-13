@@ -243,6 +243,14 @@ details[open] > summary::before { content: "− "; }
 .strip b.o { color: var(--signal); }
 .strip b.g { color: var(--grey); }
 .strip .k { font-size: 12.5px; color: var(--grey); margin-left: 6px; }
+.run-meta { margin: 0; display: flex; flex-direction: column; }
+.run-meta > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 16px; padding: 7px 0; border-bottom: 1px solid var(--hair); align-items: baseline; }
+.run-meta dt { font: 600 11px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--grey); }
+.run-meta dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; font-size: 13.5px; }
+.run-meta dd .s { font-size: 13px; }
+.run-ref b { font-weight: 800; margin-right: 4px; }
+.run-meta-act { margin-left: auto; }
+@media (max-width: 700px) { .run-meta > div { grid-template-columns: minmax(0, 1fr); } }
 .tabs { display: flex; gap: 24px; border-bottom: 2px solid var(--ink); }
 .tabs button { all: unset; cursor: pointer; font: 600 14px Inter, sans-serif; padding: 8px 0; color: var(--grey); }
 .tabs button:hover { color: var(--ink); }
