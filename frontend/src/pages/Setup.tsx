@@ -50,16 +50,38 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
   const hint = (() => {
     if (!query && !refs.length) return "Add a query file and a reference to continue.";
     if (!refs.length) return "Add a reference to continue.";
-    if (view.problems.length || refs.some((r) => r.error)) return "Fix the reference problems above to continue.";
+    if (view.problems.length || refs.some((r) => r.error)) return "Fix the reference problems below to continue.";
     if (!query) return "Add a query file to continue.";
     return "";
   })();
 
   return (
     <main className="wrap">
-      <header className="col" style={{ gap: 10 }}>
-        <div className="kick">Step 1 of 3 · Setup</div>
-        <h1 className="h1">Set up a run</h1>
+      <header className="setup-head">
+        <div className="col" style={{ gap: 10 }}>
+          <div className="kick">Step 1 of 3 · Setup</div>
+          <h1 className="h1">Set up a run</h1>
+        </div>
+        {view.ready ? (
+          <div className="setup-go">
+            <span className="s">
+              {several ? (
+                <>
+                  {refs.length} references, <b>{multi?.cards?.[0]?.label}</b> main → <b>{query?.name}</b> · about {refs.length}× the time
+                </>
+              ) : (
+                <>
+                  <b>{preview?.id}</b> → <b>{query?.name}</b>
+                </>
+              )}
+            </span>
+            <button className="btn a" disabled={busy === "continue"} onClick={proceed}>
+              {busy === "continue" ? <Spinner /> : null} Run →
+            </button>
+          </div>
+        ) : (
+          <span className="s">{hint}</span>
+        )}
       </header>
       {lost && <Banner tone="k">The app restarted. Starting a new run.</Banner>}
 
@@ -106,35 +128,13 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
         </section>
 
         <RefPicker view={view} refs={refs} saved={saved} setRefs={setRefs} put={put} upload={uploadRefs} busy={busy === "refs"} go={go} />
+        <RunOptions options={view.options} put={put} />
       </div>
 
       {!several && preview && <ReferencePreview preview={preview} put={put} />}
       {several && multi?.cards?.length > 1 && multi.pairs && <ReferenceCompare cards={multi.cards} pairs={multi.pairs} min={multi.boundary_min_nt ?? 15} query={multi.query} />}
 
-      {Boolean(query || refs.length) && <RunOptions options={view.options} put={put} />}
 
-      <div className="foot">
-        <button className="btn a" disabled={!view.ready || busy === "continue"} onClick={proceed}>
-          {busy === "continue" ? <Spinner /> : null} Continue
-        </button>
-        {view.ready ? (
-          <span className="p">
-            Ready ·{" "}
-            {several ? (
-              <>
-                {refs.length} references, <b>{multi?.cards?.[0]?.label}</b> main → <b>{query?.name}</b>
-              </>
-            ) : (
-              <>
-                <b>{preview?.id}</b> → <b>{query?.name}</b> · {view.options.use_ref_names ? "the reference’s names" : "canonical names"}
-              </>
-            )}
-          </span>
-        ) : (
-          <span className="s">{hint}</span>
-        )}
-        {several && view.ready && <span className="s" style={{ marginLeft: "auto" }}>Lifting runs against every reference: about {refs.length}× the time.</span>}
-      </div>
     </main>
   );
 }
@@ -346,39 +346,37 @@ function RunOptions({ options, put }: { options: any; put: (b: object) => void }
   );
   return (
     <section className="sec">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+      <div className="sec-head">
         <h2 className="h2">Run options</h2>
         <span className="s">Defaults suit most viral datasets.</span>
       </div>
-      <div className="row" style={{ gap: 32 }}>
-        <div className="col" style={{ flex: "1 1 420px", gap: 18 }}>
-          <Toggle
-            on={options.lift_missing}
-            onChange={(v) => put({ options: { lift_missing: v } })}
-            title="Lift genes the annotation is missing"
-            help="Find genes missing from the annotation with tblastn."
-          />
-          <Toggle
-            on={options.check_annotations}
-            onChange={(v) => put({ options: { check_annotations: v } })}
-            title="Check annotations against the reference"
-            help="Align annotated genes to the reference protein to catch fragments."
-          />
-          <Toggle
-            on={options.use_ref_names}
-            onChange={(v) => put({ options: { use_ref_names: v } })}
-            title="Output the reference’s own gene names"
-            help="Instead of the canonical names."
-          />
-        </div>
-        <div className="col" style={{ flex: "1 1 380px", gap: 12 }}>
-          <span className="lbl">Thresholds · tblastn and annotation check</span>
-          <div className="grid2">
-            <Slider id="min_coverage" label="Min coverage" value={Math.round(options.min_coverage * 100)} onCommit={(v) => put({ options: { min_coverage: v / 100 } })} />
-            <Slider id="min_identity" label="Min identity" value={Math.round(options.min_identity * 100)} onCommit={(v) => put({ options: { min_identity: v / 100 } })} />
-            {field("evalue", "E-value")}
-            {field("rescue_window", "Rescue window (bp)")}
-          </div>
+      <div className="col" style={{ gap: 16 }}>
+        <Toggle
+          on={options.lift_missing}
+          onChange={(v) => put({ options: { lift_missing: v } })}
+          title="Lift genes the annotation is missing"
+          help="Find genes missing from the annotation with tblastn."
+        />
+        <Toggle
+          on={options.check_annotations}
+          onChange={(v) => put({ options: { check_annotations: v } })}
+          title="Check annotations against the reference"
+          help="Align annotated genes to the reference protein to catch fragments."
+        />
+        <Toggle
+          on={options.use_ref_names}
+          onChange={(v) => put({ options: { use_ref_names: v } })}
+          title="Output the reference’s own gene names"
+          help="Instead of the canonical names."
+        />
+      </div>
+      <div className="col" style={{ gap: 12, borderTop: "1px solid var(--rule)", paddingTop: 14 }}>
+        <span className="lbl">Thresholds · tblastn and annotation check</span>
+        <div className="grid2">
+          <Slider id="min_coverage" label="Min coverage" value={Math.round(options.min_coverage * 100)} onCommit={(v) => put({ options: { min_coverage: v / 100 } })} />
+          <Slider id="min_identity" label="Min identity" value={Math.round(options.min_identity * 100)} onCommit={(v) => put({ options: { min_identity: v / 100 } })} />
+          {field("evalue", "E-value")}
+          {field("rescue_window", "Rescue window (bp)")}
         </div>
       </div>
     </section>

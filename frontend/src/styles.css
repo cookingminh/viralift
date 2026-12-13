@@ -293,7 +293,13 @@ details[open] > summary::before { content: "− "; }
 .c-x { fill: transparent; stroke: var(--dash); stroke-width: 1; stroke-dasharray: 3 2; }
 .theme-btn { width: 30px; height: 30px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 /* Setup: two equal columns whose headings line up, so the drop zones do too. */
-.setup-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 24px 40px; align-items: stretch; }
+.setup-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: stretch; }
+.wrap:has(.setup-cols) { max-width: 1840px; }
+.setup-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 24px; flex-wrap: wrap; }
+.setup-go { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
+.setup-go .btn { min-width: 120px; justify-content: center; }
+@media (max-width: 1280px) { .setup-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } .setup-cols > .sec:nth-child(3) { grid-column: 1 / -1; } }
+@media (max-width: 820px) { .setup-cols { grid-template-columns: minmax(0, 1fr); } }
 /* Both panels: headers as tall as the One / Several switch, drop zones
    filling the panel, so the two columns line up. */
 .setup-cols .sec-head { min-height: 37px; }
