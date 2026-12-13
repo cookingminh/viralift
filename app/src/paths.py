@@ -87,11 +87,13 @@ def _portable(entry: Dict) -> Dict:
     return entry
 
 
-def ensure_data_dir() -> List[str]:
+def ensure_data_dir(version: str = "") -> List[str]:
     """Create the per-user data folder and seed it. Returns what was added.
 
     Only acts when ``VIRALIFT_DATA_DIR`` is set. Existing files are never
-    overwritten: the user's edits always win over the bundled defaults.
+    overwritten wholesale: a newer bundled alias pack is merged into the
+    user's configs by app/src/alias/alias_pack.py, which keeps every change
+    the user made and records conflicts for the Alias manager.
     """
     if DATA_DIR is None:
         return []
@@ -128,4 +130,41 @@ def ensure_data_dir() -> List[str]:
         registry = {**bundled, "viruses": [_portable(e) for e in bundled.get("viruses", [])]}
         REGISTRY_PATH.write_text(json.dumps(registry, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         added.append(REGISTRY_NAME)
+
+    _sync_alias_pack(bundled, version, seeded=[a for a in added if a.endswith(".json") and "/" not in a])
     return added
+
+
+def _sync_alias_pack(bundled_registry: Dict, version: str, seeded: List[str]) -> None:
+    """Merge a newer bundled alias pack into the user's configs and keywords."""
+    from app.src.alias import alias_pack
+    from app.src.alias.alias_manager import save_validated_alias_config
+
+    files = [p.name for p in sorted(BUNDLED_CONFIG_DIR.glob("*.json"))
+             if p.name != REGISTRY_NAME and not any(tag in p.name for tag in _NOT_SEEDED)]
+    try:
+        alias_pack.sync(BUNDLED_CONFIG_DIR, CONFIG_DIR, files, seeded, version, save_validated_alias_config)
+    except Exception as error:  # never block start-up on the merge
+        print(f"Alias pack merge skipped: {error}", flush=True)
+        return
+
+    # Registry keywords: the pack's additions and removals, matched by config file.
+    base_path = alias_pack.pack_dir(CONFIG_DIR) / REGISTRY_NAME
+    base = {Path(str(e.get("alias_config", ""))).name: e for e in _read_registry(base_path).get("viruses", [])} if base_path.exists() else None
+    registry = _read_registry(REGISTRY_PATH)
+    changed = False
+    for entry in bundled_registry.get("viruses", []):
+        file = Path(str(entry.get("alias_config", ""))).name
+        mine = next((e for e in registry.get("viruses", []) if Path(str(e.get("alias_config", ""))).name == file), None)
+        if mine is None:
+            continue
+        old = None if base is None else (base.get(file) or {}).get("keywords")
+        if base is not None and file not in base:
+            old = []
+        merged = alias_pack.merge_keywords(old, entry.get("keywords", []), mine.get("keywords", []))
+        if merged != mine.get("keywords", []):
+            mine["keywords"] = merged
+            changed = True
+    if changed:
+        REGISTRY_PATH.write_text(json.dumps(registry, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    alias_pack.write_json(base_path, bundled_registry)

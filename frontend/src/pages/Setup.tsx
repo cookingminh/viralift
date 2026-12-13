@@ -70,7 +70,7 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
         <div className="kick">Step 1 of 3 · Setup</div>
         <h1 className="h1">Set up a run</h1>
       </header>
-      {lost && <Banner tone="k">The app was restarted, so the previous run is gone. This is a fresh one.</Banner>}
+      {lost && <Banner tone="k">The app restarted. Starting a new run.</Banner>}
 
       <div className="setup-cols">
         <section className="sec">
@@ -104,7 +104,7 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
                   &nbsp; Looks like <b>{query.virus.name}</b> ({query.virus.matched} of the first {query.virus.checked} records).
                 </p>
               ) : (
-                <p className="s">No registered virus recognised in the first records. You can still run; the reference decides the alias config.</p>
+                <p className="s">Virus not recognised. The reference decides the alias config.</p>
               )}
             </>
           ) : (
@@ -167,8 +167,8 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
               {view.ref_key?.startsWith("saved:") && (
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                   {preview?.entry?.default && <span className="pill f">default</span>}
-                  {view.suggested && view.ref_key === `saved:${view.suggested}` && query?.virus && (
-                    <span className="p">Suggested: the query looks like {query.virus.name}, and this is its {preview?.entry?.default ? "default" : "most recent"} reference.</span>
+                  {view.suggested && view.ref_key === `saved:${view.suggested}` && query?.virus && !preview?.entry?.default && (
+                    <span className="s">Most recent {query.virus.name} reference</span>
                   )}
                   <button className="btn g" onClick={() => forget(view.ref_key.slice(6))}>
                     Forget
@@ -179,7 +179,7 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
                 <div className="file">
                   <div style={{ flex: "1 1 200px" }}>
                     <div style={{ fontWeight: 600 }}>{uploadedRef.name}</div>
-                    <div className="s">Uploaded · saved to your references after the run</div>
+                    <div className="s">Uploaded · saved after the run</div>
                   </div>
                   <button className="btn g" onClick={() => put({ ref_key: null })}>
                     Use a different file
@@ -250,28 +250,27 @@ function ReferencePreview({ preview, put }: { preview: any; put: (b: object) => 
       </div>
       {preview.mismatch && (
         <Banner>
-          This reference is <b>{preview.mismatch.ref}</b>, but the query looks like <b>{preview.mismatch.query}</b>. Pick a {preview.mismatch.query} reference unless this is on purpose.
+          This reference is <b>{preview.mismatch.ref}</b>, but the query looks like <b>{preview.mismatch.query}</b>.
         </Banner>
       )}
       <div style={{ overflowX: "auto" }}>
         <RefMap length={preview.length} genes={preview.genes} label={`Reference gene map, ${preview.id}`} />
       </div>
       <p className="p">
-        {preview.genes.length} {preview.feature_type} genes, drawn by reading frame so overlapping ORFs stay apart,{" "}
+        {preview.genes.length} {preview.feature_type} genes ·{" "}
         {preview.alias ? (
           <>
-            named by the alias config <span className="mono">{preview.alias}</span>
+            alias config <span className="mono">{preview.alias}</span>
           </>
         ) : (
-          <>with no alias config yet: you will set one up next</>
+          <>no alias config yet (set up next)</>
         )}
-        . Every query record is placed against this map.
       </p>
-      {preview.raw?.length > 0 && <p className="s">Named raw (not in the alias config): {preview.raw.slice(0, 8).join(", ")}. You can add them as canonical names in the next step.</p>}
+      {preview.raw?.length > 0 && <p className="s">Not in the alias config: {preview.raw.slice(0, 8).join(", ")}.</p>}
       {preview.query && (
         <p className="s">
-          Query: {fmt(preview.query.records)} records · {fmt(preview.query.full)} near full length · {fmt(preview.query.partial)} partial (under {pct(preview.query.share * 100, 0)} of the reference length).
-          {preview.query.partial > 0 && " Genes outside a partial record show as Not in sequence."}
+          Query: {fmt(preview.query.records)} records · {fmt(preview.query.full)} near full length · {fmt(preview.query.partial)} partial (under {pct(preview.query.share * 100, 0)} of reference length).
+          
         </p>
       )}
     </section>
@@ -295,7 +294,7 @@ function MultiPicker({ view, saved, put, upload, busy }: { view: any; saved: Sav
   return (
     <>
       <p className="p">
-        A record is processed with another reference when it is clearly closer to it than the main one, and a gene only one reference has is still found. Worth it when the query spans lineages one reference does not represent.
+        Each record uses the closest reference. Useful when the query spans several lineages.
       </p>
       <div className="fld">
         <label>Saved references · 2 to {view.max_references}</label>
@@ -331,7 +330,7 @@ function MultiPicker({ view, saved, put, upload, busy }: { view: any; saved: Sav
           <input type="file" hidden multiple accept=".gb,.gbk,.genbank,.gbff" onChange={(e) => e.target.files && upload(Array.from(e.target.files))} />
         </label>
       </div>
-      {view.query?.virus && keys.some((k) => k.startsWith("saved:")) && <p className="s">Pre-selected: the saved {view.query.virus.name} references, the default one as main.</p>}
+      {view.query?.virus && keys.some((k) => k.startsWith("saved:")) && <p className="s">Saved {view.query.virus.name} references selected; the default is main.</p>}
       {view.problems.map((p: string) => (
         <Banner key={p}>{p}</Banner>
       ))}
@@ -373,7 +372,7 @@ function MultiPreview({ view }: { view: any }) {
           </div>
         ))}
       </div>
-      {cards.length < 2 && <Banner tone="k">Add at least one more reference to compare them.</Banner>}
+      {cards.length < 2 && <Banner tone="k">Add another reference to compare.</Banner>}
       {pair && (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}>
@@ -452,11 +451,10 @@ function MultiPreview({ view }: { view: any }) {
           )}
           {pair.boundary.length > 0 && (
             <Banner>
-              {pair.boundary.length} gene{pair.boundary.length > 1 ? "s start or end" : " starts or ends"} at different places in {pair.a} and {pair.b}: <b>{pair.boundary.join(", ")}</b>. A record lifted against {pair.a} gets {pair.a}’s boundaries, one lifted against {pair.b} gets {pair.b}’s, so{" "}
-              {pair.boundary.length > 1 ? "these genes" : pair.boundary[0]} can differ in length between records. If the output must be uniform, use references that agree on this boundary, or one reference.
+              {pair.boundary.length} gene{pair.boundary.length > 1 ? "s start or end" : " starts or ends"} at different places in {pair.a} and {pair.b}: <b>{pair.boundary.join(", ")}</b>. Lengths may differ between records.
             </Banner>
           )}
-          {pair.redundant && <Banner tone="k">{pair.a} and {pair.b} are nearly identical: the second adds little to the run.</Banner>}
+          {pair.redundant && <Banner tone="k">{pair.a} and {pair.b} are nearly identical.</Banner>}
           {multi.query && (
             <p className="s">
               Query: {fmt(multi.query.records)} records · {fmt(multi.query.full)} near full length · {fmt(multi.query.partial)} partial.
@@ -499,19 +497,19 @@ function RunOptions({ options, put }: { options: any; put: (b: object) => void }
             on={options.lift_missing}
             onChange={(v) => put({ options: { lift_missing: v } })}
             title="Lift genes the annotation is missing"
-            help="Genes a record does not name (precursors, short peptides) are searched with tblastn. Annotated genes stay as they are."
+            help="Find genes missing from the annotation with tblastn."
           />
           <Toggle
             on={options.check_annotations}
             onChange={(v) => put({ options: { check_annotations: v } })}
             title="Check annotations against the reference"
-            help="Each annotated gene is aligned to the reference protein, so a 69 nt “VP1” fragment shows 11%, not 100%."
+            help="Align annotated genes to the reference protein to catch fragments."
           />
           <Toggle
             on={options.use_ref_names}
             onChange={(v) => put({ options: { use_ref_names: v } })}
             title="Output the reference’s own gene names"
-            help="Off: canonical names from the alias config (e.g. ORF5). On: the reference’s original name."
+            help="Instead of the canonical names."
           />
         </div>
         <div className="col" style={{ flex: "1 1 380px", gap: 12 }}>
@@ -522,7 +520,6 @@ function RunOptions({ options, put }: { options: any; put: (b: object) => void }
             {field("evalue", "E-value")}
             {field("rescue_window", "Rescue window (bp)")}
           </div>
-          <span className="s">Permissive by default for divergent viral genomes. Tighten for higher-confidence extraction.</span>
         </div>
       </div>
     </section>

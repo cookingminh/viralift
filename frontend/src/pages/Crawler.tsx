@@ -10,11 +10,9 @@ const STORE = "viralift.crawler";
 export function Crawler({ go }: { go: (p: string) => void }) {
   const chrome = useChrome();
   useEffect(() => chrome({ guide: "crawler" }), [chrome]);
-  const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
+  const [ncbi, setNcbi] = useState<{ email: string; key: boolean } | null>(null);
   const [viruses, setViruses] = useState<{ virus: string; organism: string }[]>([]);
   const [form, setForm] = useState<any>({
-    email: saved.email ?? "",
-    api_key: saved.api_key ?? "",
     by: "query",
     virus: "",
     organism: "",
@@ -47,9 +45,21 @@ export function Crawler({ go }: { go: (p: string) => void }) {
       if (c.viruses[0]) setForm((f: any) => ({ ...f, virus: f.virus || c.viruses[0].virus, organism: f.organism || c.viruses[0].organism }));
     });
   }, []);
+  // The NCBI email and key live in Settings. Older versions kept them in this
+  // browser: move them over once.
   useEffect(() => {
-    localStorage.setItem(STORE, JSON.stringify({ email: form.email, api_key: form.api_key }));
-  }, [form.email, form.api_key]);
+    (async () => {
+      let s = await api.get("/settings");
+      try {
+        const old = JSON.parse(localStorage.getItem(STORE) || "{}");
+        if (old.email && !s.ncbi_email) s = await api.put("/settings", { ncbi_email: old.email, ...(old.api_key && !s.ncbi_api_key.set ? { ncbi_api_key: old.api_key } : {}) });
+        localStorage.removeItem(STORE);
+      } catch {
+        /* nothing to move */
+      }
+      setNcbi({ email: s.ncbi_email, key: s.ncbi_api_key.set });
+    })().catch(() => setNcbi({ email: "", key: false }));
+  }, []);
   const body = useMemo(() => ({ ...form, manual: editing ? form.manual : "" }), [form, editing]);
   useEffect(() => {
     if (editing) return;
@@ -61,13 +71,12 @@ export function Crawler({ go }: { go: (p: string) => void }) {
     setForm({ ...form, [k]: v });
     setCount(null);
   };
-  // Fetching needs the NCBI email: say so where it is typed instead of greying
-  // the buttons out.
+  // Fetching needs the NCBI email: say so next to the buttons, with the way
+  // to Settings, instead of greying them out.
   const [needEmail, setNeedEmail] = useState(false);
   const needsEmail = () => {
-    if (form.email.trim()) return false;
+    if (!ncbi || ncbi.email) return false;
     setNeedEmail(true);
-    document.getElementById("c1")?.focus();
     return true;
   };
   const doCount = () =>
@@ -225,14 +234,14 @@ export function Crawler({ go }: { go: (p: string) => void }) {
           <div className="sec-head">
             <h2 className="h2">Fetch</h2>
           </div>
-          <div className="fld">
-            <label htmlFor="c1">NCBI email · required by NCBI</label>
-            <input id="c1" className="inp" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="you@example.org" />
-          </div>
-          <div className="fld">
-            <label htmlFor="c2">API key · optional, faster</label>
-            <input id="c2" className="inp" type="password" value={form.api_key} onChange={(e) => set("api_key", e.target.value)} />
-          </div>
+          {ncbi && ncbi.email && (
+            <p className="s" style={{ fontSize: 12.5 }}>
+              As <span className="mono">{ncbi.email}</span> · {ncbi.key ? "API key set" : "no API key (slower)"} ·{" "}
+              <a href="#/settings" onClick={(e) => (e.preventDefault(), go("settings"))}>
+                Change
+              </a>
+            </p>
+          )}
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             {form.by === "query" && (
               <button className="btn" disabled={!!busy} onClick={doCount}>
@@ -248,7 +257,14 @@ export function Crawler({ go }: { go: (p: string) => void }) {
               <b>{fmt(count.count)}</b> records match{count.ledger ? ` · ${fmt(count.ledger)} already fetched` : ""}
             </p>
           )}
-          {!form.email && <p className={needEmail ? "o-text" : "s"} style={{ fontSize: 12.5 }}>NCBI asks for an email to fetch records. It stays on this computer.</p>}
+          {ncbi && !ncbi.email && (
+            <p className={needEmail ? "o-text" : "s"} style={{ fontSize: 12.5 }}>
+              NCBI email required.{" "}
+              <a href="#/settings" onClick={(e) => (e.preventDefault(), go("settings"))}>
+                Add in Settings
+              </a>
+            </p>
+          )}
           {job && (
             <div className="col" style={{ gap: 6 }}>
               <div className={`bar${job.total ? "" : " ind"}`}>

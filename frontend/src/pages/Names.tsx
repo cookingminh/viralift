@@ -37,7 +37,7 @@ export function VirusReview({ run, onState }: { run: RunState; onState: (s: RunS
       <header className="col" style={{ gap: 10 }}>
         <div className="kick o">Step 2 of 3 · Virus not recognised</div>
         <h1 className="h1">Which virus is this?</h1>
-        <p className="lead">No alias config matched this reference’s metadata. Pick the config to use, or start a new one — you only do this once per virus.</p>
+        <p className="lead">No alias config matches this reference. Choose one or start a new one.</p>
       </header>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 24, borderTop: "2px solid var(--ink)", borderBottom: "1px solid var(--rule)", padding: "16px 0" }}>
         <div>
@@ -106,14 +106,14 @@ export function VirusReview({ run, onState }: { run: RunState; onState: (s: RunS
               <label htmlFor="v2">Or type a custom keyword</label>
               <input id="v2" className="inp" placeholder={`e.g. ${picked?.virus ?? "PEDV"}`} value={custom} onChange={(e) => setCustom(e.target.value)} />
             </div>
-            <p className="s">Next time a reference with this keyword in its metadata is detected as {picked?.virus ?? "this virus"} automatically.</p>
+            <p className="s">References containing this keyword are recognised as {picked?.virus ?? "this virus"}.</p>
           </section>
         ) : (
           <section className="sec" style={{ flex: "999 1 520px" }}>
             <h2 className="h2">Start a new alias config</h2>
             <p className="p">
               Canonical names are seeded from the reference’s {view.seed.feature_type} genes ({view.seed.canonicals.length}): {view.seed.canonicals.slice(0, 10).join(", ")}
-              {view.seed.canonicals.length > 10 ? "…" : ""}. Then tblastn coordinates suggest which query names are safe aliases, and you confirm each one.
+              {view.seed.canonicals.length > 10 ? "…" : ""}. tblastn then suggests aliases for you to confirm.
             </p>
           </section>
         )}
@@ -202,7 +202,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
       <header className="col" style={{ gap: 10 }}>
         <div className="kick o">Step 2 of 3 · New virus setup</div>
         <h1 className="h1">Create an alias config for a new virus</h1>
-        <p className="lead">Seed canonical names from the reference, then let tblastn coordinates suggest which query names are safe aliases. You confirm every one.</p>
+        <p className="lead">Canonical names come from the reference; tblastn suggests aliases for you to confirm.</p>
       </header>
       <div className="row" style={{ gap: 48 }}>
         <section className="sec" style={{ flex: "1 1 420px" }}>
@@ -220,7 +220,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
             <label>Registry keywords</label>
             <PillInput values={keywords} onChange={setKeywords} placeholder="add a keyword…" label="Add a registry keyword" />
           </div>
-          <p className="s">Used to recognise this virus in reference metadata next time.</p>
+          <p className="s">Used to recognise this virus in future references.</p>
         </section>
         <section className="sec" style={{ flex: "1 1 420px" }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
@@ -269,7 +269,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
             {busy === "generate" ? <Spinner /> : null} {rows.length ? "Generate again" : "Generate suggestions"}
           </button>
         </div>
-        {!info?.blast && <Banner>tblastn is not available, so suggestions cannot be generated. You can still save the seed canonicals and continue.</Banner>}
+        {!info?.blast && <Banner>tblastn unavailable: no suggestions. The canonical names can still be saved.</Banner>}
         {job && (
           <div className="col" style={{ gap: 6 }}>
             <div className={`bar${job.total ? "" : " ind"}`}>
@@ -310,7 +310,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
             </div>
           </div>
         )}
-        {diag.llm_review?.status && <p className="s">LLM review: {diag.llm_review.status}. It sees names, qualifiers, record IDs and coordinates — never sequences.</p>}
+        {diag.llm_review?.status && <p className="s">LLM review: {diag.llm_review.status}.</p>}
         {rows.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
             <table className="mx tl">
@@ -353,7 +353,7 @@ export function Bootstrap({ run, onState }: { run: RunState; onState: (s: RunSta
             </table>
           </div>
         ) : (
-          !job && <p className="s">Suggestions appear only when a query annotation overlaps a tblastn-lifted reference gene with IoU ≥ 0.90. Duplicates across records merge into one row with a support count.</p>
+          !job && <p className="s">Suggested when a query gene overlaps a lifted reference gene (IoU ≥ 0.90).</p>
         )}
       </section>
       <div className="foot">
@@ -437,7 +437,7 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
         </header>
         <div className="col" style={{ gap: 8, padding: 20, border: "2px solid var(--ink)" }}>
           <span className="kick">Loading</span>
-          <span className="p">Checking where each name sits on the reference…</span>
+          <span className="p">Checking positions on the reference…</span>
           <div className={`bar${job?.total ? "" : " ind"}`}>
             <b style={{ width: job?.total ? `${(100 * job.done) / job.total}%` : undefined }} />
           </div>
@@ -487,36 +487,35 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
         return (
           <>
             <Dot m="q" />
-            &nbsp; Spans {e.genes.length} genes, {e.genes[0]}–{e.genes[e.genes.length - 1]}. A precursor:{" "}
-            {view.lift_missing ? "its genes are lifted on their own, so keeping it raw loses nothing." : "keeping it raw is usually right."}
+            &nbsp; Spans {e.genes.length} genes ({e.genes[0]}–{e.genes[e.genes.length - 1]}): a precursor.
           </>
         );
       case "inside":
         return (
           <>
             <Dot m="q" />
-            &nbsp; Lies inside <b>{e.gene}</b>. A sub-part, not a gene of its own.
+            &nbsp; Inside <b>{e.gene}</b>: a sub-region.
           </>
         );
       case "overlaps":
         return (
           <>
             <Dot m="l" />
-            &nbsp; Partly overlaps <b>{e.gene}</b> · IoU {e.iou}. Check before mapping.
+            &nbsp; Partly overlaps <b>{e.gene}</b> · IoU {e.iou}.
           </>
         );
       case "mixed":
         return (
           <>
             <Dot m="l" />
-            &nbsp; Sits in different places on different records ({e.agree}/{e.checked} agree).
+            &nbsp; Position varies between records ({e.agree}/{e.checked} agree).
           </>
         );
       case "none":
         return (
           <>
             <Dot m="n" />
-            &nbsp; Does not overlap any reference gene.
+            &nbsp; No overlap with a reference gene.
           </>
         );
       default:
@@ -535,17 +534,17 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
         <h1 className="h1">{rows.length ? `${rows.length} name${rows.length > 1 ? "s" : ""} to decide` : "Nothing to decide"}</h1>
         <p className="s">
           {view.virus} · <span className="mono">{view.config}</span> · {view.canonicals.length} canonical names
-          {rows.length ? " · map the names you trust; the rest keep their raw name" : " · every query gene name is already known"}
+          
         </p>
       </header>
-      {view.status === "error" && <Banner>Position check unavailable (tblastn could not run). Decide from the names, or use the LLM.</Banner>}
+      {view.status === "error" && <Banner>Position check unavailable: tblastn could not run.</Banner>}
 
       {view.unknown_ref.length > 0 && (
         <section className="sec o">
           <h2 className="h3">
-            {view.unknown_ref.length} reference gene{view.unknown_ref.length > 1 ? "s are" : " is"} not in the alias database
+            {view.unknown_ref.length} reference gene{view.unknown_ref.length > 1 ? "s have" : " has"} no canonical name
           </h2>
-          <p className="p">Lifting still works for {view.unknown_ref.length > 1 ? "them" : "it"} (tblastn matches protein, not names), but {view.unknown_ref.length > 1 ? "they" : "it"} will appear with the raw name. Add as canonical names so future runs recognise them.</p>
+          <p className="p">{view.unknown_ref.length > 1 ? "They are" : "It is"} lifted but keep{view.unknown_ref.length > 1 ? "" : "s"} the raw name.</p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
             {view.unknown_ref.map((n: string) => {
               const on = refAdd.includes(n);
@@ -568,7 +567,7 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
             <h2 className="h2">Names to decide</h2>
             {view.status === "ok" ? (
               <span className="s">
-                Position check: {counts.match} match one gene · {counts.spans} span several · {counts.inside} lie inside a gene
+                {counts.match} match a gene · {counts.spans} span several · {counts.inside} inside a gene
               </span>
             ) : null}
             {view.llm && (
@@ -577,8 +576,7 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
               </button>
             )}
           </div>
-          {view.llm && <p className="s">The LLM gets names, qualifiers, record IDs, coordinates and canonical names, never sequences. Its suggestions pre-fill the choices; you still decide.</p>}
-          {view.llm_diagnostics?.status && view.llm_diagnostics.status !== "reviewed" && <Banner>LLM review {view.llm_diagnostics.status}; the position-based suggestions were kept.</Banner>}
+          {view.llm_diagnostics?.status && view.llm_diagnostics.status !== "reviewed" && <Banner>LLM review {view.llm_diagnostics.status}. Position-based suggestions kept.</Banner>}
           <div style={{ overflowX: "auto" }}>
             <table className="mx tl" style={{ minWidth: 820 }}>
               <thead>
@@ -669,7 +667,7 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
                               const on = (save[r.key] ?? []).includes(c);
                               const risky = r.shared.includes(c);
                               return (
-                                <label key={c} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }} title={risky ? "Also used by features meant to be something else: saving it would rename those too." : ""}>
+                                <label key={c} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }} title={risky ? "Shared with other genes: saving renames them too." : ""}>
                                   <Check on={on} label={`Save ${c}`} onChange={(v) => setSave({ ...save, [r.key]: v ? [...(save[r.key] ?? []), c] : (save[r.key] ?? []).filter((x) => x !== c) })} />
                                   <span className={risky ? "o-text" : ""}>{r.candidates.length > 1 ? c : "Save"}</span>
                                 </label>
@@ -686,12 +684,12 @@ export function Names({ run, onState }: { run: RunState; onState: (s: RunState) 
               </tbody>
             </table>
           </div>
-          <p className="s">Ticked names are saved to the alias config so future runs recognise them. Unticked mappings apply to this run only.</p>
+          <p className="s">Ticked mappings are saved to the alias config; the rest apply to this run only.</p>
         </section>
       ) : (
         <div className="empty">
           <span className="h3">Nothing to decide</span>
-          <p className="p">Every query gene name is already in the alias config.</p>
+          <p className="p">All gene names are in the alias config.</p>
         </div>
       )}
 

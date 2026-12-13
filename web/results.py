@@ -848,11 +848,13 @@ def update_export(run: Run, body: Dict[str, Any]) -> None:
 
 
 def _accepted(settings: Dict[str, Any]) -> set:
-    accepted = {"ok", "direct"}
+    # ok_no_start_codon is a pass: the engine only gives it when the reference
+    # gene itself has no ATG (a -1 frameshift product such as PRRSV ORF1b).
+    accepted = {"ok", "direct", "ok_no_start_codon"}
     if settings.get("include_rescued"):
         accepted.add("ok_rescued")
     if settings.get("include_extrapolated"):
-        accepted.add("ok_extrapolated")
+        accepted.update({"ok_extrapolated", "ok_gap_filled"})
     return accepted
 
 
@@ -863,19 +865,19 @@ def _left_out_reason(lf: LiftedFeature, approved: bool, excluded: bool, settings
     if not lf.sequence:
         return "no_sequence", f"No sequence ({label})"
     if excluded:
-        return "excluded", "Left out by you"
+        return "excluded", "Excluded by you"
     if approved and settings.get("include_review"):
         return None
     if lf.status not in _accepted(settings):
-        if lf.status in ("ok_rescued", "ok_extrapolated"):
-            return "option_off", f"{label}: its option is off"
+        if lf.status in ("ok_rescued", "ok_extrapolated", "ok_gap_filled"):
+            return "option_off", f"{label} (option off)"
         if lf.status in MANUALLY_APPROVABLE:
-            return "review", f"{label}: needs review, approve it to export"
+            return "review", f"{label} · not approved"
         return "status", f"{label}"
     if lf.coverage is not None and lf.coverage < settings["min_coverage"]:
-        return "coverage", f"Coverage {lf.coverage:.1%} under the {settings['min_coverage']:.0%} limit"
+        return "coverage", f"Coverage {lf.coverage:.1%} < {settings['min_coverage']:.0%}"
     if lf.identity is not None and lf.identity < settings["min_identity"]:
-        return "identity", f"Identity {lf.identity:.1f}% under the {settings['min_identity']:.0f}% limit"
+        return "identity", f"Identity {lf.identity:.1f}% < {settings['min_identity']:.0f}%"
     return None
 
 

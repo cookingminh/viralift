@@ -42,13 +42,18 @@ or reinstalling the app never touches it:
 ```
 config/      alias configs, virus_alias_registry.json, references/, backups/,
              export_settings.json
+config/pack/ the ViraLift alias pack as last merged, and state.json (update
+             notices, conflicts): see docs/ALIAS_PACK.md
 output/      crawler downloads
 logs/        viralift.log
+settings.json  NCBI email and API key, LLM review switch, OpenAI key and model
+               (Settings page; readable by this user only, web/settings.py)
 ```
 
 On first start it is seeded from `app/config` (your current alias configs and
-saved references come along). Later starts add viruses a new version ships,
-and never overwrite a file you have edited. All of this is `app/src/paths.py`;
+saved references come along). Later starts add viruses a new version ships
+and merge a newer alias pack into your configs without undoing your changes
+(docs/ALIAS_PACK.md). All of this is `app/src/paths.py`;
 it is switched on by the `VIRALIFT_DATA_DIR` environment variable, which
 `python -m web` sets. The CLI, the Streamlit app, Docker and validation do not
 set it, so they keep using `app/config`, `output/` and `logs/` exactly as before.

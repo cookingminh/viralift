@@ -28,9 +28,9 @@ ViraLift is a desktop app for **Windows** and **macOS**. NCBI BLAST+ is bundled,
 2. The installers are not code-signed, so the system asks once:
    - **Windows:** if SmartScreen says *Windows protected your PC*, click **More info → Run anyway**.
    - **macOS:** drag ViraLift to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security → Open Anyway**.
-3. **Updates:** when a new version is out, ViraLift asks on launch. **Update now** downloads it, checks its signature and restarts.
+3. **Updates:** when a new version is out, ViraLift asks on launch, or check any time under **Settings → Check for updates**. **Update now** downloads it, checks its signature and restarts.
 
-Your alias configs, saved references and settings live outside the app, so updating or reinstalling never touches them:
+Your alias configs, saved references, settings and API keys live outside the app, so updating or reinstalling never touches them:
 
 | OS | Folder |
 |---|---|
@@ -41,7 +41,7 @@ Exported FASTA and TSV files go to your Downloads folder.
 
 ## How a run works
 
-The app has three parts: **Run pipeline**, **Data crawler** and **Alias manager**. Press **?** on any page for a guide to that page.
+The app has three parts, **Run pipeline**, **Data crawler** and **Alias manager**, plus **Settings**. Press **?** on any page for a guide to that page.
 
 ### 1 · Setup
 
@@ -65,13 +65,17 @@ One row per record, one column per reference gene, so a whole set can be reviewe
 
 The pass rate of each gene is shown under its name, and **Review next** jumps to the next problem. Keyboard: ↑ ↓ change record, ← → change gene, J / K jump between problems.
 
+A gene the reference itself has no start codon for, such as PRRSV ORF1b (a −1 frameshift product), passes without one.
+
 Clicking a cell opens the record and the gene underneath, without leaving the page. The genome map draws ribbons from each reference gene to where it landed. The gene panel shows coverage and identity against the run's thresholds, and the start, stop, frame and internal-stop checks. Below that are the sequence, the raw tblastn hit, and **Approve for export** or **Re-lift**.
 
 ![A record on the genome map, and one gene that needs review](docs/screenshots/record.png)
 
 ### Export
 
-Pick the genes on the reference and the output format (one file per gene, or all in one). Set the coverage and identity filters and how sequence names are built (for example `Accession|Gene|Start|End|Strand`). Every gene that a filter leaves out is listed, and clicking it shows that gene on the genome map with the reason. The full results table can also be exported as TSV.
+Pick the genes on the reference and the output format (one file per gene, or all in one). Set the coverage and identity filters and how sequence names are built (for example `Accession|Gene|Start|End|Strand`).
+
+Sequences the filters exclude are counted by reason (for example *1 excluded · 1 need review*). **View** lists them; selecting one shows it on the genome map against the reference. Genes that need review are exported once you approve them. The full results table can also be exported as TSV.
 
 ![Export: genes, filters, sequence names and downloads](docs/screenshots/export.png)
 
@@ -84,15 +88,38 @@ Each virus has its own alias config: a set of canonical gene names, each with it
 - keep keyword rules and excluded names, such as precursors or labels shared by several genes, that must never become a gene;
 - manage the saved references.
 
-Every edit is saved at once and writes a backup.
+Changes save automatically, with a backup.
+
+**Your aliases and ViraLift's.** Every version ships an *alias pack*. Your changes are kept apart from it, so an update brings the pack's new aliases without undoing yours:
+
+- aliases you added are tagged **Yours**, pack aliases you removed are listed with **Restore**, and new ones from the latest update are tagged **New**;
+- **Revert to ViraLift** undoes your changes for one gene or the whole virus;
+- if you and the pack map the same name to different genes, your mapping is used and the name is listed under *needs your decision* (**Keep mine** / **Use ViraLift's**).
 
 ![Alias manager: canonical genes and their aliases](docs/screenshots/aliases.png)
 
 ### Data crawler
 
-Fetch genomes for a virus from NCBI by organism or an NCBI search query, with filters for length, date and complete genomes. Downloads are split by species and de-duplicated. The output is a `.gb` file per species that goes straight into a run ([guide](DATA_CRAWLER_GUIDE.md)).
+Fetch genomes for a virus from NCBI by organism or an NCBI search query, with filters for length, date and complete genomes. Downloads are split by species and de-duplicated. The output is a `.gb` file per species that goes straight into a run ([guide](DATA_CRAWLER_GUIDE.md)). NCBI asks for a contact email, which you enter once in Settings.
 
 ![Data crawler: what to fetch, and the fetch panel](docs/screenshots/crawler.png)
+
+### Settings
+
+| Section | What it holds |
+|---|---|
+| **NCBI** | Your email (required by NCBI) and an optional API key for faster downloads. Used by the Data crawler. |
+| **LLM alias review** | On/off, OpenAI API key and model. Adds **Suggest with LLM** to the Names step. |
+| **Updates** | Check for a newer version; the desktop app installs it and restarts. |
+| **Files** | Data folder, alias registry and settings file, with Copy and, in the desktop app, Open. |
+
+**Test** next to an API key checks it, typed or saved: it reports whether the key works, was rejected, or (OpenAI) whether the chosen model exists. Text fields save when you leave them. Keys are stored in `settings.json` in the data folder, readable only by your user account, and only their last four characters are shown again.
+
+![Settings: NCBI, LLM review, updates and files](docs/screenshots/settings.png)
+
+### Feedback
+
+The speech-bubble button in the top bar sends a bug report, an alias request or an idea to the ViraLift team, with a screenshot of the app attached (remove it, or add up to four images by pasting or dropping them). **Suggest to ViraLift** in the Alias manager sends your alias changes the same way. The app version and OS go with it; sequences and GenBank files never do. Reports reach the team by email through a small Google Apps Script ([setup](feedback/README.md)).
 
 ## Other ways to run
 
@@ -137,7 +164,7 @@ Alias configs, outputs and logs stay in `app/config`, `output` and `logs` on you
 
 ### Optional LLM alias review
 
-Low-confidence alias suggestions can be reviewed by an LLM before you see them. Set `VIRALIFT_LLM_ENABLED=1` and `OPENAI_API_KEY` in `.env` (copy `.env.example`). Only the uncertain alias rows are sent; sequences and GenBank records never are. Everything else works without it.
+An LLM can suggest canonical names for the uncertain names in the Names step. In the app, turn it on under **Settings**. For Docker or the Streamlit app, set `VIRALIFT_LLM_ENABLED=1` and `OPENAI_API_KEY` in `.env` (copy `.env.example`); a key saved in Settings takes precedence over `.env`. Only the uncertain name rows are sent, never sequences or GenBank records. Everything else works without it.
 
 ## Output
 
@@ -155,6 +182,7 @@ Low-confidence alias suggestions can be reviewed by an LLM before you see them. 
   - A `vX.Y.Z` tag is published as `X.Y.Z`, `X.Y` and `latest`.
   - Each image pins the Python base image by digest, BLAST+ by its Debian version, and the Python packages by `ui/requirements.lock`.
 - **Citing a result:** report the version, or the image digest (`docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/cookingminh/viralift:0.2.0`). Also report the alias config's fingerprint, since alias configs change as people use the app. The validation run manifest records it.
+- **Alias pack:** the configs in `app/config` are the pack every release ships. Edit them from a checkout (`python -m web --repo-data`, or the Streamlit app), commit, release. Installed apps merge the change into each user's configs at the next start ([how](docs/ALIAS_PACK.md)). To rename a gene, add `"renamed_genes": {"old": "new"}` to the config so users' aliases follow.
 - **Making a release:**
   1. Set the same version in `pyproject.toml` and `frontend/package.json`, and merge.
   2. Run `pytest` locally: tests that need the sample genomes in `app/data` are skipped in CI.
@@ -170,6 +198,7 @@ viralift/
 ├── frontend/      React + TypeScript UI
 ├── desktop/       Tauri desktop app: window, bundled engine and BLAST+, updater
 ├── gbcrawler/     NCBI fetch and split (Data crawler)
+├── feedback/      Google Apps Script that receives in-app feedback
 ├── ui/            Streamlit app (Docker image)
 ├── validation/    benchmark harnesses and notebooks
 └── docs/          design notes, validation reports, screenshots

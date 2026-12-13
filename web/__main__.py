@@ -100,7 +100,8 @@ def main(argv=None) -> None:
         os.environ["VIRALIFT_DATA_DIR"] = str(paths.default_user_data_dir())
     paths = importlib.reload(paths)
 
-    added = paths.ensure_data_dir()
+    from web import __version__
+    added = paths.ensure_data_dir(os.environ.get("VIRALIFT_VERSION") or __version__)
     port = args.port if args.exact_port else _free_port(args.host, args.port)
     url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{port}"
     print(f"ViraLift · {url}", flush=True)

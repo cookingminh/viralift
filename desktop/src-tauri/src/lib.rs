@@ -148,12 +148,65 @@ fn unique(path: PathBuf) -> PathBuf {
         .unwrap_or(path)
 }
 
-fn check_for_update(app: AppHandle) {
+/// The page asks for a manual update check by navigating here (Settings →
+/// Check for updates). The navigation is cancelled and handled natively, so
+/// the page needs no access to the Tauri API.
+const UPDATE_PATH: &str = "/__desktop/check-update";
+/// Settings → Files → Open folder: shows the data folder in Finder / Explorer.
+const OPEN_DATA_PATH: &str = "/__desktop/open-data-folder";
+
+/// The engine's per-user data folder (app/src/paths.py default_user_data_dir):
+/// ~/Library/Application Support/ViraLift, %APPDATA%\ViraLift, ~/.local/share/viralift.
+fn data_folder(app: &AppHandle) -> Option<PathBuf> {
+    let base = app.path().data_dir().ok()?;
+    Some(base.join(if cfg!(any(target_os = "macos", windows)) { "ViraLift" } else { "viralift" }))
+}
+
+fn open_data_folder(app: &AppHandle) {
+    let Some(dir) = data_folder(app) else { return };
+    let _ = fs::create_dir_all(&dir);
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = Command::new(opener).arg(&dir).spawn();
+}
+
+fn info_dialog(app: &AppHandle, title: &str, message: String, kind: MessageDialogKind) {
+    app.dialog().message(message).title(title).kind(kind).show(|_| {});
+}
+
+/// On launch (`manual` false) this stays silent unless there is an update;
+/// from Settings it also says when the app is up to date or the check failed.
+fn check_for_update(app: AppHandle, manual: bool) {
     tauri::async_runtime::spawn(async move {
-        let Ok(updater) = app.updater() else { return };
+        let updater = match app.updater() {
+            Ok(updater) => updater,
+            Err(error) => {
+                if manual {
+                    info_dialog(&app, "Check for updates", format!("Updates are not available in this build: {error}"), MessageDialogKind::Error);
+                }
+                return;
+            }
+        };
         let update = match updater.check().await {
             Ok(Some(update)) => update,
-            _ => return, // offline, no release yet, or already up to date
+            Ok(None) => {
+                if manual {
+                    let version = app.package_info().version.to_string();
+                    info_dialog(&app, "Check for updates", format!("ViraLift {version} is up to date."), MessageDialogKind::Info);
+                }
+                return;
+            }
+            Err(error) => {
+                if manual {
+                    info_dialog(&app, "Check for updates", format!("Could not check for updates: {error}\n\nCheck the internet connection and try again."), MessageDialogKind::Warning);
+                }
+                return;
+            }
         };
         let notes = update.body.clone().unwrap_or_default();
         let message = format!(
@@ -207,6 +260,7 @@ pub fn run() {
         .manage(Backend(Mutex::new(None)))
         .setup(|app| {
             let handle = app.handle().clone();
+            let nav_handle = handle.clone();
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("ViraLift")
                 .inner_size(1320.0, 900.0)
@@ -216,6 +270,18 @@ pub fn run() {
                 // them as HTML5 File objects); Tauri's own file-drop handling
                 // would swallow the drop before the page sees it.
                 .disable_drag_drop_handler()
+                .on_navigation(move |url| {
+                    let local = matches!(url.host_str(), Some("127.0.0.1") | Some("localhost"));
+                    if local && url.path() == UPDATE_PATH {
+                        check_for_update(nav_handle.clone(), true);
+                        return false;
+                    }
+                    if local && url.path() == OPEN_DATA_PATH {
+                        open_data_folder(&nav_handle);
+                        return false;
+                    }
+                    true
+                })
                 .on_download(|webview, event| {
                     if let DownloadEvent::Requested { destination, .. } = event {
                         if let Ok(dir) = webview.app_handle().path().download_dir() {
@@ -264,7 +330,7 @@ pub fn run() {
                         if let Ok(parsed) = Url::parse(&url) {
                             let _ = window.navigate(parsed);
                         }
-                        check_for_update(handle.clone());
+                        check_for_update(handle.clone(), false);
                     }
                     Err(message) => {
                         log_line(&log, &message);

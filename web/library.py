@@ -24,7 +24,8 @@ from app.src.alias.alias_registry import get_alias_config_path_from_entry
 from app.src.alias.gene_alias import canonical_entry_aliases, get_excluded_names, normalize_text
 from app.src.io.genbank_parser import load_single_genbank
 from app.src.features.ref_loader import prepare_reference_features
-from app.src.paths import CONFIG_DIR, OUTPUT_DIR, REGISTRY_PATH, REPO_ROOT
+from app.src.alias import alias_pack
+from app.src.paths import CONFIG_DIR, DATA_DIR, OUTPUT_DIR, REGISTRY_PATH, REPO_ROOT
 from gbcrawler import fetch as fetch_mod
 from gbcrawler import split as split_mod
 from ui.reference_library import (
@@ -37,6 +38,7 @@ from ui.reference_library import (
     set_default,
     suggest_reference,
 )
+from web import settings as app_settings
 from web.core import StepError, reference_genes
 
 CRAWL_DIR = OUTPUT_DIR / "gbcrawler"
@@ -110,6 +112,79 @@ def _reference_map(path: Path, refs: List[Dict]) -> Optional[Dict[str, Any]]:
     return _MAP_CACHE[key]
 
 
+def _pack_view(path: Path, cfg: Dict) -> Optional[Dict[str, Any]]:
+    """How this virus's config stands against the ViraLift alias pack (data
+    folder only: in the repo layout the configs are the pack)."""
+    if DATA_DIR is None:
+        return None
+    base = alias_pack.base_config(CONFIG_DIR, path.name)
+    if base is None:
+        return None
+    state = alias_pack.load_state(CONFIG_DIR)["files"].get(path.name, {})
+    B, M = alias_pack.name_map(base), alias_pack.name_map(cfg)
+    same = lambda norm: alias_pack._target(B.get(norm)) == alias_pack._target(M.get(norm))
+    conflicts = [c for c in state.get("conflicts", []) if not same(normalize_text(c["name"]))]
+    update = state.get("update")
+    new = []
+    if update and not update.get("seen"):
+        new = [n for n in update.get("added", []) + update.get("moved", []) if normalize_text(n) in M and same(normalize_text(n))]
+    origin = alias_pack.origins(base, cfg)
+    return {
+        "version": state.get("version"),
+        "changes": alias_pack.changes(base, cfg)["count"],
+        "yours": origin.get("yours", {}),
+        "removed": origin.get("removed", {}),
+        "genes_yours": origin.get("genes_yours", []),
+        "conflicts": conflicts,
+        "new": new,
+        "update": None if not update or update.get("seen") else {
+            "version": update.get("version"),
+            **{k: len(update.get(k, [])) for k in ("added", "moved", "removed", "genes", "renamed")},
+            "renamed_names": update.get("renamed", []),
+        },
+    }
+
+
+def _pack_edit(path: Path, op: str, body: Dict[str, Any], cfg: Dict) -> Optional[str]:
+    """Alias-pack edits: restore, revert, resolve a conflict, dismiss a notice."""
+    base = alias_pack.base_config(CONFIG_DIR, path.name) if DATA_DIR is not None else None
+    if base is None:
+        raise StepError("This virus has no ViraLift alias pack to compare with.")
+    state = alias_pack.load_state(CONFIG_DIR)
+    entry = state["files"].setdefault(path.name, {})
+    if op == "dismiss_update":
+        if entry.get("update"):
+            entry["update"]["seen"] = True
+        alias_pack.save_state(CONFIG_DIR, state)
+        return "Dismissed."
+    if op == "restore_aliases":
+        B = alias_pack.name_map(base)
+        restored = [B[normalize_text(n)] for n in body.get("names", []) if normalize_text(n) in B]
+        for item in restored:
+            alias_pack.put_name(cfg, item, base)
+        save_validated_alias_config(path, cfg)
+        return f"Restored {len(restored)} alias(es)."
+    if op == "revert_gene":
+        gene = body.get("canonical")
+        save_validated_alias_config(path, alias_pack.revert_gene(base, cfg, gene))
+        return f"{gene} is back to ViraLift's aliases."
+    if op == "revert_virus":
+        reverted = copy.deepcopy(base)
+        reverted.pop("renamed_genes", None)
+        save_validated_alias_config(path, reverted)
+        entry["conflicts"] = []
+        alias_pack.save_state(CONFIG_DIR, state)
+        return "Reverted to the ViraLift alias pack · backup written."
+    if op == "resolve_conflict":
+        name, choice = body.get("name", ""), body.get("choice")
+        if choice == "viralift":
+            save_validated_alias_config(path, alias_pack.take_pack(base, base, cfg, name))
+        entry["conflicts"] = [c for c in entry.get("conflicts", []) if normalize_text(c["name"]) != normalize_text(name)]
+        alias_pack.save_state(CONFIG_DIR, state)
+        return f"Kept {'ViraLift' if choice == 'viralift' else 'your'} mapping for {name}."
+    return None
+
+
 def virus_detail(virus: str) -> Dict[str, Any]:
     entry = _entry(virus)
     path = _config_path(entry)
@@ -140,6 +215,7 @@ def virus_detail(virus: str) -> Dict[str, Any]:
         },
         "notes": cfg.get("notes"),
         "map": _reference_map(path, refs),
+        "pack": _pack_view(path, cfg) if path.exists() else None,
     }
 
 
@@ -151,6 +227,8 @@ def edit_virus(virus: str, op: str, body: Dict[str, Any]) -> str:
     cfg.setdefault("canonical_names", {})
     names = [n.strip() for n in body.get("names", []) if str(n).strip()]
 
+    if op in ("dismiss_update", "restore_aliases", "revert_gene", "revert_virus", "resolve_conflict"):
+        return _pack_edit(path, op, body, cfg)
     if op == "add_canonical":
         canonical = (body.get("canonical") or "").strip()
         if not canonical:
@@ -330,21 +408,25 @@ def _accessions(raw: str) -> List[str]:
     return list(dict.fromkeys(a for a in re.split(r"[\s,;]+", raw or "") if a))
 
 
-def count(body: Dict[str, Any]) -> Dict[str, Any]:
-    email = (body.get("email") or "").strip()
+def _ncbi(body: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+    """The NCBI email and API key: from the request, else from Settings."""
+    saved = app_settings.ncbi()
+    email = (body.get("email") or saved["email"] or "").strip()
     if not email:
-        raise StepError("NCBI asks for an email address before any request.")
-    fetch_mod.configure(email, body.get("api_key") or None)
+        raise StepError("NCBI asks for an email address before any request. Add it in Settings.")
+    return email, (body.get("api_key") or saved["api_key"] or None)
+
+
+def count(body: Dict[str, Any]) -> Dict[str, Any]:
+    email, api_key = _ncbi(body)
+    fetch_mod.configure(email, api_key)
     query = build_query(body)
-    total = fetch_mod.count_query(query, api_key=body.get("api_key") or None)
+    total = fetch_mod.count_query(query, api_key=api_key)
     return {"query": query, "count": total, "ledger": len(split_mod.load_ledger(LEDGER))}
 
 
 def crawl(body: Dict[str, Any], report: Callable) -> Dict[str, Any]:
-    email = (body.get("email") or "").strip()
-    if not email:
-        raise StepError("NCBI asks for an email address before any request.")
-    api_key = body.get("api_key") or None
+    email, api_key = _ncbi(body)
     fetch_mod.configure(email, api_key)
     stamp = date.today().strftime("%Y%m%d")
     out = CRAWL_DIR / f"{stamp}_{(body.get('virus') or 'crawl').replace(' ', '_')}"

@@ -1,7 +1,8 @@
 // Alias manager (C13 canonical aliases · C14 other tabs and dialogs)
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, download, fmt } from "../api";
-import { useChrome } from "../App";
+import { useAppInfo, useChrome } from "../App";
+import { openFeedback } from "../Feedback";
 import { lanes } from "../maps";
 import { Check, Dialog, Seg, Spinner, useAction, useToast } from "../ui";
 
@@ -47,7 +48,7 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
       {viruses.length === 0 ? (
         <div className="empty">
           <span className="h3">No viruses registered</span>
-          <p className="p">New viruses are added from Run pipeline when a reference is not recognised.</p>
+          <p className="p">Viruses are added from Run pipeline.</p>
           <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => go("run")}>
             Go to Run pipeline
           </button>
@@ -84,9 +85,10 @@ export function AliasManager({ parts, go }: { parts: string[]; go: (p: string) =
                     <span className="mono" title={detail.path}>
                       {detail.config}
                     </span>{" "}
-                    · every edit saves at once and writes a backup
+                    · changes save automatically
                   </span>
                 </div>
+                {detail.pack && <PackBar virus={detail.virus} pack={detail.pack} edit={edit} busy={busy} />}
                 <div className="tabs" role="tablist">
                   {(
                     [
@@ -214,6 +216,112 @@ function GeneStrip({ map, names, picked, onPick }: { map: any; names: Set<string
   );
 }
 
+/** Where this virus's aliases stand against the ViraLift alias pack: the
+ * user's changes, what the last update brought, and conflicts to decide. */
+function PackBar({ virus, pack, edit, busy }: { virus: string; pack: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
+  const [confirm, setConfirm] = useState(false);
+  const info = useAppInfo();
+  // The user's changes, as text the team can apply to the pack.
+  const suggest = () => {
+    const lines: string[] = [];
+    for (const [gene, names] of Object.entries(pack.yours as Record<string, string[]>)) lines.push(`${gene}: + ${names.join(" · ")}`);
+    for (const [gene, names] of Object.entries(pack.removed as Record<string, string[]>)) lines.push(`${gene}: − ${names.join(" · ")}`);
+    for (const gene of pack.genes_yours as string[]) lines.push(`New gene: ${gene}`);
+    openFeedback({ type: "alias", message: `Alias changes for ${virus} (pack ${pack.version ?? "?"}):\n${lines.join("\n")}\n\nWhy: ` });
+  };
+  const u = pack.update;
+  const parts = u
+    ? [
+        u.added && `+${u.added} alias${u.added > 1 ? "es" : ""}`,
+        u.genes && `+${u.genes} gene${u.genes > 1 ? "s" : ""}`,
+        u.moved && `${u.moved} moved`,
+        u.removed && `${u.removed} removed`,
+        u.renamed && `${u.renamed} renamed`,
+      ].filter(Boolean)
+    : [];
+  return (
+    <div className="pack">
+      <div className="pack-line">
+        <span>
+          <b>ViraLift alias pack{pack.version ? ` ${pack.version}` : ""}</b>
+          <span className="s"> · {pack.changes ? `${pack.changes} change${pack.changes > 1 ? "s" : ""} of yours` : "no changes of yours"}</span>
+        </span>
+        {pack.changes > 0 && (
+          <span className="row" style={{ gap: 4 }}>
+            {info?.feedback && (
+              <button className="btn g" onClick={suggest}>
+                Suggest to ViraLift
+              </button>
+            )}
+            <button className="btn g" onClick={() => setConfirm(true)} disabled={!!busy}>
+              Revert all to ViraLift
+            </button>
+          </span>
+        )}
+      </div>
+      {u && parts.length > 0 && (
+        <div className="pack-note">
+          <span>
+            Updated with ViraLift {u.version}: {parts.join(" · ")}. New aliases are marked <span className="mini-tag new">New</span>
+          </span>
+          <button className="btn g" onClick={() => edit("dismiss_update")}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {pack.conflicts.length > 0 && (
+        <div className="pack-conflicts">
+          <b>
+            {pack.conflicts.length} need{pack.conflicts.length > 1 ? "" : "s"} your decision
+          </b>
+          <span className="s">Your mapping is used until you choose.</span>
+          {pack.conflicts.map((c: any) => (
+            <div key={c.name} className="conflict-row">
+              <span className="mono">{c.name}</span>
+              <span>
+                Yours: <b>{c.mine ?? "removed"}</b>
+              </span>
+              <span>
+                ViraLift: <b>{c.viralift}</b>
+              </span>
+              <span className="conflict-actions">
+                <button className="btn sm" disabled={!!busy} onClick={() => edit("resolve_conflict", { name: c.name, choice: "mine" })}>
+                  Keep mine
+                </button>
+                <button className="btn sm" disabled={!!busy} onClick={() => edit("resolve_conflict", { name: c.name, choice: "viralift" })}>
+                  Use ViraLift’s
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {confirm && (
+        <Dialog title="Revert to ViraLift?" onClose={() => setConfirm(false)} width={480}>
+          <h2 className="h2">Revert all to ViraLift?</h2>
+          <p className="p">
+            Your {pack.changes} change{pack.changes > 1 ? "s" : ""} to this virus’s aliases are undone. A backup is kept.
+          </p>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              className="btn a"
+              onClick={async () => {
+                await edit("revert_virus");
+                setConfirm(false);
+              }}
+            >
+              Revert
+            </button>
+            <button className="btn" onClick={() => setConfirm(false)}>
+              Cancel
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
 function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?: object) => Promise<any>; busy: string | null }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -247,6 +355,12 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
   }, [picked]);
 
   const current = detail.canonicals.find((c: any) => c.name === picked);
+  // Against the ViraLift alias pack (desktop / data folder only).
+  const pack = detail.pack;
+  const changed = (gene: string) => !!pack && ((pack.yours[gene]?.length ?? 0) > 0 || (pack.removed[gene]?.length ?? 0) > 0);
+  const yours = useMemo(() => new Set<string>(current && pack ? pack.yours[current.name] ?? [] : []), [pack, current]);
+  const fresh = useMemo(() => new Set<string>(pack ? pack.new : []), [pack]);
+  const removedHere: string[] = current && pack ? pack.removed[current.name] ?? [] : [];
   const groups = current ? groupAliases(current.aliases) : [];
   const visible = query && current && !current.name.toLowerCase().includes(query) ? groups.filter((g) => g.some((a) => a.toLowerCase().includes(query))) : groups;
   const tickedNames = groups.filter((g) => ticked.has(g[0])).flat();
@@ -265,7 +379,7 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
         <section className="sec">
           <div className="sec-head">
             <h2 className="h2">Genes on the reference</h2>
-            <span className="s">dashed: the reference names a gene this config has no canonical for</span>
+            <span className="s">Dashed: no canonical name</span>
           </div>
           <GeneStrip map={detail.map} names={names} picked={picked} onPick={setPicked} />
         </section>
@@ -314,6 +428,7 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
                 <button key={c.name} role="option" aria-selected={c.name === picked} className={`gene-row${c.name === picked ? " on" : ""}`} onClick={() => setPicked(c.name)}>
                   <span className="gene-name">
                     <Highlight text={c.name} q={query} />
+                    {pack && (pack.genes_yours.includes(c.name) ? <span className="mini-tag yours">Yours</span> : changed(c.name) ? <span className="mini-dot" title="Changed by you" /> : null)}
                   </span>
                   <span className="s">{query && hits ? `${hits} match${hits > 1 ? "es" : ""}` : c.aliases.length}</span>
                 </button>
@@ -341,6 +456,11 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
                       }}
                     >
                       Undo remove
+                    </button>
+                  )}
+                  {pack && changed(current.name) && !pack.genes_yours.includes(current.name) && (
+                    <button className="btn g" onClick={() => edit("revert_gene", { canonical: current.name })} disabled={!!busy}>
+                      Revert to ViraLift
                     </button>
                   )}
                   <button className="btn g quiet-danger" onClick={() => setConfirm(current.name)}>
@@ -417,6 +537,8 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
                         <span>
                           <Highlight text={g[0]} q={query} />
                           {g.length > 1 && <span className="s"> · {g.slice(1).join(" · ")}</span>}
+                          {pack && !pack.genes_yours.includes(current.name) && g.some((a) => yours.has(a)) && <span className="mini-tag yours">Yours</span>}
+                          {pack && g.some((a) => fresh.has(a)) && <span className="mini-tag new">New</span>}
                         </span>
                       </label>
                       <button className="btn g row-action" onClick={() => remove(g)} disabled={!!busy}>
@@ -427,6 +549,19 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
                 })}
                 {visible.length === 0 && <p className="s">{current.aliases.length ? "No alias of this gene matches the search." : "No aliases yet: add the names labs use for this gene."}</p>}
               </div>
+              {removedHere.length > 0 && (
+                <div className="removed-list">
+                  <span className="lbl">Removed by you · {removedHere.length}</span>
+                  {removedHere.map((a: string) => (
+                    <div key={a} className="alias-row removed">
+                      <span>{a}</span>
+                      <button className="btn g row-action" onClick={() => edit("restore_aliases", { names: [a] })} disabled={!!busy}>
+                        Restore
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </section>
@@ -436,7 +571,7 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
         <Dialog title="Delete gene?" onClose={() => setConfirm(null)} width={480}>
           <h2 className="h2">Delete {confirm}?</h2>
           <p className="p">
-            Its {detail.canonicals.find((c: any) => c.name === confirm)?.aliases.length ?? 0} aliases go with it. A backup of the config is written first.
+            Its {detail.canonicals.find((c: any) => c.name === confirm)?.aliases.length ?? 0} aliases are deleted with it.
           </p>
           <div style={{ display: "flex", gap: 8 }}>
             <button
@@ -514,9 +649,9 @@ function ReferencesTab({ detail, edit, onDetail, setViruses }: { detail: any; ed
           </tbody>
         </table>
       ) : (
-        <p className="s">No saved reference yet. The reference of every run is saved here automatically, or upload one.</p>
+        <p className="s">No saved references. References used in a run are saved here.</p>
       )}
-      <p className="s">The default is pre-selected in Setup when a query looks like {detail.virus}.</p>
+      <p className="s">The default is used for new {detail.virus} runs.</p>
     </section>
   );
 }
@@ -639,7 +774,7 @@ function ExcludedTab({ detail, edit, busy }: { detail: any; edit: (op: string, b
   return (
     <NameList
       title="Excluded names"
-      help="Names that never become a gene, even if they look like one: usually precursors or labels shared by several genes."
+      help="Never treated as a gene, e.g. precursors or labels shared by several genes."
       items={detail.excluded}
       noun="excluded name"
       busy={busy}
@@ -679,9 +814,9 @@ function Danger({ detail, edit, busy }: { detail: any; edit: (op: string, b?: ob
       <h2 className="h3" style={{ color: "var(--error)" }}>
         Danger zone · delete this virus
       </h2>
-      <p className="p">Removes {detail.virus} from the registry. A backup is written first.</p>
+      <p className="p">Removes {detail.virus} from the registry. A backup is kept.</p>
       <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-        <Check on={archive} onChange={setArchive} label="Also archive and remove the alias config file" /> Also archive and remove the active alias config file
+        <Check on={archive} onChange={setArchive} label="Also archive the alias config file" /> Also archive the alias config file
       </label>
       <button className="btn e" style={{ alignSelf: "flex-start" }} disabled={!!busy} onClick={() => setConfirm(true)}>
         Delete virus from Alias manager
@@ -690,7 +825,7 @@ function Danger({ detail, edit, busy }: { detail: any; edit: (op: string, b?: ob
         <Dialog title="Delete virus?" onClose={() => setConfirm(false)} width={520}>
           <h2 className="h2">Delete {detail.virus}?</h2>
           <p className="p">
-            {detail.virus} is removed from the registry{archive ? ", and its alias config is archived to backups/ and removed" : ""}. A backup is written first.
+            {detail.virus} is removed from the registry{archive ? " and its alias config archived" : ""}. A backup is kept.
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button className="btn" onClick={() => setConfirm(false)}>

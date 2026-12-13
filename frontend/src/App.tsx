@@ -4,6 +4,8 @@ import { Guide } from "./Guide";
 import { AliasManager } from "./pages/Aliases";
 import { Crawler } from "./pages/Crawler";
 import { RunFlow } from "./pages/Run";
+import { Settings } from "./pages/Settings";
+import { FeedbackHost, openFeedback } from "./Feedback";
 
 // ── tiny hash router ─────────────────────────────────────────────────────
 
@@ -58,12 +60,13 @@ function useTheme(): [Theme, () => void] {
   return [theme, next];
 }
 
-// The top bar's context line and step, set by whichever page is open.
+// Set by whichever page is open: the window title's context, the step, and
+// which guide the ? button opens.
 type Chrome = { context: string; step: number; guide: string };
 const ChromeCtx = createContext<(c: Partial<Chrome>) => void>(() => {});
 export const useChrome = () => useContext(ChromeCtx);
 
-export type AppInfo = { version: string; data_dir: string | null; blast: boolean; llm: boolean; registry: string };
+export type AppInfo = { version: string; data_dir: string | null; blast: boolean; llm: boolean; registry: string; desktop?: boolean; feedback?: boolean };
 const InfoCtx = createContext<AppInfo | null>(null);
 export const useAppInfo = () => useContext(InfoCtx);
 
@@ -72,7 +75,7 @@ export default function App() {
   const [chrome, setChrome] = useState<Chrome>({ context: "", step: 1, guide: "setup" });
   const [guide, setGuide] = useState(false);
   const [info, setInfo] = useState<AppInfo | null>(null);
-  const mode = parts[0] === "crawler" ? "crawler" : parts[0] === "aliases" ? "alias" : "run";
+  const mode = parts[0] === "crawler" ? "crawler" : parts[0] === "aliases" ? "alias" : parts[0] === "settings" ? "settings" : "run";
 
   useEffect(() => {
     api.get<AppInfo>("/app").then(setInfo).catch(() => setInfo(null));
@@ -95,14 +98,15 @@ export default function App() {
     <InfoCtx.Provider value={info}>
       <ChromeCtx.Provider value={update}>
         <div className="vl">
-          <TopBar mode={mode} step={mode === "run" ? chrome.step : 0} context={mode === "run" ? chrome.context : ""} onGuide={() => setGuide(true)} go={go} />
+          <TopBar mode={mode} onGuide={() => setGuide(true)} go={go} />
           {info && !info.blast && (
             <div className="update" role="status">
-              <b>BLAST+ is not installed.</b> Records without annotation cannot be lifted, and the position check is off. Install NCBI BLAST+ (tblastn on PATH) and restart ViraLift.
+              <b>BLAST+ not found.</b> Lifting and the position check are off. Install NCBI BLAST+ and restart ViraLift.
             </div>
           )}
-          {mode === "crawler" ? <Crawler go={go} /> : mode === "alias" ? <AliasManager parts={parts} go={go} /> : <RunFlow parts={parts} go={go} />}
+          {mode === "settings" ? <Settings /> : mode === "crawler" ? <Crawler go={go} /> : mode === "alias" ? <AliasManager parts={parts} go={go} /> : <RunFlow parts={parts} go={go} />}
           {guide && <Guide page={mode === "run" ? chrome.guide : mode} onClose={() => setGuide(false)} />}
+          {info?.feedback && <FeedbackHost />}
         </div>
       </ChromeCtx.Provider>
     </InfoCtx.Provider>
@@ -118,13 +122,12 @@ function ThemeButton() {
         <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
         {theme === "system" ? <path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /> : theme === "dark" ? <circle cx="7" cy="7" r="5.5" fill="currentColor" /> : null}
       </svg>
-      {label}
     </button>
   );
 }
 
-function TopBar({ mode, step, context, onGuide, go }: { mode: string; step: number; context: string; onGuide: () => void; go: (p: string) => void }) {
-  const st = (n: number) => (n === step ? "now" : n < step ? "past" : "");
+function TopBar({ mode, onGuide, go }: { mode: string; onGuide: () => void; go: (p: string) => void }) {
+  const info = useAppInfo();
   const tab = (key: string, path: string, label: ReactNode) => (
     <a
       href={`#/${path}`}
@@ -145,16 +148,14 @@ function TopBar({ mode, step, context, onGuide, go }: { mode: string; step: numb
       {tab("run", "run", "Run pipeline")}
       {tab("crawler", "crawler", "Data crawler")}
       {tab("alias", "aliases", "Alias manager")}
+      {tab("settings", "settings", "Settings")}
       <div className="right">
-        {context && <span className="s ctx">{context}</span>}
-        {mode === "run" && step > 0 && (
-          <span className="steps">
-            <span className={st(1)}>1 Setup</span>
-            <span>—</span>
-            <span className={st(2)}>2 Names</span>
-            <span>—</span>
-            <span className={st(3)}>3 Results</span>
-          </span>
+        {info?.feedback && (
+          <button className="theme-btn" aria-label="Send feedback" title="Send feedback" onClick={() => openFeedback()}>
+            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.5 3h11v7.5h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+            </svg>
+          </button>
         )}
         <ThemeButton />
         <button className="qbtn" aria-label="Guide" title="Guide (?)" onClick={onGuide}>
