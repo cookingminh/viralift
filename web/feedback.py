@@ -20,7 +20,7 @@ from typing import Any, Dict
 # The deployed Apps Script web app (".../exec"). Empty: feedback is off and the
 # button is hidden. VIRALIFT_FEEDBACK_URL overrides it (set it empty to turn
 # feedback off, or to another deployment to test).
-FEEDBACK_URL = "https://script.google.com/macros/s/AKfycbyFEcQjhT_21PmziTnBV5JGeGr899jOdQqnzwjjmslCCBqIHuS5cGUnfGowNYxljJ35/exec"
+FEEDBACK_URL = "https://script.google.com/macros/s/AKfycbw5SzPNgJsKwAFKgZBV9D33XwcPg_n-DIRJ987_x-S6he50zSmvWfe6ZbKGX_Qn3blLaw/exec"
 # Must match APP_KEY in feedback/Code.gs. Ships inside the app, so not a secret.
 FEEDBACK_KEY = "vlfb_hykP3ueCtb9HgED9lbEkdmij"
 
