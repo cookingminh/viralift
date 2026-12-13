@@ -280,7 +280,12 @@ details[open] > summary::before { content: "− "; }
 .c-x { fill: transparent; stroke: var(--dash); stroke-width: 1; stroke-dasharray: 3 2; }
 .theme-btn { width: 30px; height: 30px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 /* Setup: two equal columns whose headings line up, so the drop zones do too. */
-.setup-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 24px 40px; align-items: start; }
+.setup-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 24px 40px; align-items: stretch; }
+/* Both panels: headers as tall as the One / Several switch, drop zones
+   filling the panel, so the two columns line up. */
+.setup-cols .sec-head { min-height: 37px; }
+.sec-head .seg button { min-height: 24px; padding: 0 10px; font-size: 12px; }
+.setup-cols .drop { flex: 1 0 auto; }
 .sec-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 32px; flex-wrap: wrap; }
 /* Data crawler: the form on the left, fetching and its output in a side column. */
 .crawl-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 24px 40px; align-items: start; }
