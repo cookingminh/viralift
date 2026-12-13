@@ -421,12 +421,28 @@ def crawler_file(path: str) -> FileResponse:
 
 # ── the React app ────────────────────────────────────────────────────────
 
+class _HashedAssets(StaticFiles):
+    """Vite names every asset by its content hash: a file never changes, so
+    browsers may keep it for good."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
+# index.html names the current assets, so it must be checked every time:
+# without this a browser (or the desktop app's webview) can keep showing the
+# previous version after an update.
+NO_CACHE = {"Cache-Control": "no-cache"}
+
 if (FRONTEND_DIST / "index.html").exists():
-    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+    app.mount("/assets", _HashedAssets(directory=FRONTEND_DIST / "assets"), name="assets")
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
         target = (FRONTEND_DIST / path).resolve()
         if path and target.is_file() and FRONTEND_DIST.resolve() in target.parents:
-            return FileResponse(target)
-        return FileResponse(FRONTEND_DIST / "index.html")
+            return FileResponse(target, headers=NO_CACHE)
+        return FileResponse(FRONTEND_DIST / "index.html", headers=NO_CACHE)
