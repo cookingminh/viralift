@@ -47,6 +47,8 @@ export function Matrix(props: {
   height?: number;
 }) {
   const { genes, records, selected, focus, several } = props;
+  // a backend that tags every gene with its reference (older runs) says nothing useful
+  const everyRef = genes.length > 0 && genes.every((g) => g.ref);
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(900);
   const [scroll, setScroll] = useState({ top: 0, h: props.height ?? 460 });
@@ -187,7 +189,7 @@ export function Matrix(props: {
               <rect x={r1(x0 + i * colW)} y={headY - 14} width={r1(colW)} height={34} fill="transparent" />
               <text x={r1(cx(i))} y={headY} textAnchor="middle" className={`mx-col-label${on ? " on" : ""}`}>
                 {g.label.length * 7 + 10 <= colW ? g.label : shortGene(g.label)}
-                {g.ref ? ` · ${g.ref} only` : ""}
+                {g.ref && !everyRef ? ` · ${g.ref} only` : ""}
               </text>
               <text x={r1(cx(i))} y={headY + 14} textAnchor="middle" className={`mx-pass${low ? " o" : ""}`}>
                 {rate === null ? "—" : `${rate}%`}

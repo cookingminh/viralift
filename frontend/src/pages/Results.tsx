@@ -67,6 +67,21 @@ export function Results({
     if (sort === "ref") order.sort((a, b) => String(a.ref).localeCompare(String(b.ref)));
     return order;
   }, [view, search, health, sort, refFilter, focus]);
+  // Filtered to one reference: draw that reference's genome above the matrix.
+  const mapRef = useMemo(() => {
+    if (!view?.several || refFilter === "all") return null;
+    const card = view.references?.cards?.find((c: any) => c.letter === refFilter);
+    if (!card || card.letter === view.references.cards[0]?.letter) return null;
+    const own = new Map(card.genes.map((g: any) => [g.name, g]));
+    return {
+      id: card.label,
+      length: card.length,
+      genes: view.genes.map((g: any) => {
+        const h: any = own.get(g.name);
+        return h ? { ...g, start: h.start, end: h.end } : g;
+      }),
+    };
+  }, [view, refFilter]);
 
   // Something is always open under the matrix: the asked-for record, else the
   // first flag, else the first row.
@@ -333,9 +348,9 @@ export function Results({
           <input className="inp sm" aria-label="Search record ID" placeholder="Search record ID" style={{ flex: "1 1 160px" }} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Matrix
-          genes={view.genes}
-          refId={view.reference?.id ?? ""}
-          refLength={view.reference?.length ?? 0}
+          genes={mapRef ? mapRef.genes : view.genes}
+          refId={mapRef ? mapRef.id : view.reference?.id ?? ""}
+          refLength={mapRef ? mapRef.length : view.reference?.length ?? 0}
           perGene={view.per_gene}
           records={records}
           several={view.several}
