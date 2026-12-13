@@ -7,7 +7,7 @@ import { api, download, fmt, pct } from "../api";
 import { useChrome } from "../App";
 import { Matrix, MatrixLegend } from "../Matrix";
 import { MultiRefMap } from "../maps";
-import { Banner, Fold, Spinner, useAction, useToast } from "../ui";
+import { Banner, Dialog, Fold, Spinner, useAction, useToast } from "../ui";
 import { Loading } from "./Names";
 import { RecordPanel } from "./Record";
 import type { RunState } from "./Run";
@@ -37,7 +37,7 @@ export function Results({
   const [sel, setSel] = useState<{ record: string | null; gene: string | null }>({ record: initial?.record ?? null, gene: initial?.gene ?? null });
   const [flagIndex, setFlagIndex] = useState(-1);
   const [showErrors, setShowErrors] = useState(false);
-  const [showRefs, setShowRefs] = useState(false);
+  const [showRefs, setShowRefs] = useState(true);
   const { busy, run: act } = useAction();
   const toast = useToast();
   const chrome = useChrome();
@@ -258,7 +258,7 @@ export function Results({
         )}
         {view.several && (
           <p className="s">
-            {view.references.cards.map((c: any) => `${c.letter} · ${c.label} · ${fmt(c.records)} records`).join("   ")}{" "}
+            {view.references.cards.map((c: any) => `${c.letter} · ${c.label} · ${fmt(c.records)} record${c.records === 1 ? "" : "s"}`).join("   ")}{" "}
             <a href="#" onClick={(e) => (e.preventDefault(), setShowRefs(!showRefs))}>
               {showRefs ? "Hide references" : "References used"}
             </a>
@@ -266,7 +266,17 @@ export function Results({
         )}
       </div>
 
-      {view.several && showRefs && <ReferencesUsed refs={view.references} onOpen={(id: string) => select(id, null)} />}
+      {view.several && showRefs && (
+        <ReferencesUsed
+          refs={view.references}
+          onOpen={(id: string) => select(id, null)}
+          filter={refFilter}
+          onFilter={(l: string) => {
+            setRefFilter(l);
+            document.getElementById("matrix")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+        />
+      )}
 
       <div className="tabs" role="tablist">
         <button className="on" role="tab" aria-selected="true">
@@ -277,7 +287,7 @@ export function Results({
         </button>
       </div>
 
-      <section className="sec">
+      <section className="sec" id="matrix">
         <div className="sec-head">
           <h2 className="h2">
             <span className="num">①</span> Records × genes
@@ -379,14 +389,22 @@ export function Results({
   );
 }
 
-function ReferencesUsed({ refs, onOpen }: { refs: any; onOpen: (id: string, g?: string) => void }) {
+function ReferencesUsed({ refs, onOpen, filter, onFilter }: { refs: any; onOpen: (id: string, g?: string) => void; filter: string; onFilter: (l: string) => void }) {
   const cards = refs.cards;
   const [showCompare, setShowCompare] = useState(false);
+  const [help, setHelp] = useState(false);
+  const total = cards.reduce((n: number, c: any) => n + c.records, 0);
+  const recs = (n: number) => `${fmt(n)} record${n === 1 ? "" : "s"}`;
   return (
     <>
       <section className="sec">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-          <h2 className="h2">References used</h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <h2 className="h2">References used</h2>
+            <button className="qbtn sm" aria-label="How records and genes are matched to references" aria-haspopup="dialog" onClick={() => setHelp(true)}>
+              ?
+            </button>
+          </div>
           <a href="#" style={{ fontSize: 14, fontWeight: 600 }} onClick={(e) => (e.preventDefault(), setShowCompare(!showCompare))}>
             {showCompare ? "Hide" : "How the references differ"}
           </a>
@@ -403,14 +421,27 @@ function ReferencesUsed({ refs, onOpen }: { refs: any; onOpen: (id: string, g?: 
                 <b style={{ width: `${c.share * 100}%` }} />
               </div>
               <span className="p">
-                <b>{fmt(c.records)}</b> records · {Math.round(c.share * 100)}% · median identity <b>{pct(c.median_identity)}</b>
+                Used by <b>{recs(c.records)}</b> · {Math.round(c.share * 100)}% · median identity <b>{pct(c.median_identity)}</b>
               </span>
+              {c.closest != null && (
+                <span className="s">
+                  Fits best: {recs(c.closest)}
+                  {c.closest > c.records ? ` (${fmt(c.closest - c.records)} keep ${cards[0].letter}: within ${fmt(refs.margin ?? 2)} points)` : ""}
+                </span>
+              )}
+              {c.records > 0 && (
+                <button className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => onFilter(filter === c.letter ? "all" : c.letter)}>
+                  {filter === c.letter ? "Show every record" : `Show ${c.letter}’s records`}
+                </button>
+              )}
             </div>
           ))}
         </div>
         <p className="s">
-          Records use the main reference unless another fits clearly better.{refs.added > 0 ? ` ${refs.added} genes came from another reference.` : ""}
+          Each record uses the main reference unless another fits at least {fmt(refs.margin ?? 2)} points better.{refs.added > 0 ? ` ${fmt(refs.added)} genes came from another reference.` : ""}
         </p>
+        {refs.genes?.length > 0 && <GeneLean genes={refs.genes} cards={cards} total={total} />}
+        {help && <RefsHelp margin={refs.margin ?? 2} main={cards[0]?.letter} onClose={() => setHelp(false)} />}
         {showCompare && (
           <>
             <div style={{ overflowX: "auto" }}>
@@ -454,3 +485,96 @@ function ReferencesUsed({ refs, onOpen }: { refs: any; onOpen: (id: string, g?: 
     </>
   );
 }
+
+// Over every record: which reference each gene's protein is clearly closer to.
+const LEAN_COLORS = ["var(--ink)", "var(--lift)", "var(--signal)", "var(--mute)"];
+function GeneLean({ genes, cards }: { genes: any[]; cards: any[]; total: number }) {
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+        <span className="h3">Gene by gene · which reference each gene is closer to</span>
+        <span className="legend" style={{ margin: 0 }}>
+          {cards.map((c: any, i: number) => (
+            <span key={c.letter}>
+              <span className="sw" style={{ background: LEAN_COLORS[i % 4] }} /> closer to {c.letter}
+            </span>
+          ))}
+          <span>
+            <span className="sw" style={{ background: "var(--hair)", border: "1px solid var(--rule)" }} /> too close to call
+          </span>
+        </span>
+      </div>
+      <table className="mx tl lean">
+        <thead>
+          <tr>
+            <th style={{ width: "14%" }}>Gene</th>
+            <th>Records</th>
+            {cards.map((c: any) => (
+              <th key={c.letter} style={{ width: "10%", textAlign: "right" }}>
+                {c.letter}
+              </th>
+            ))}
+            <th style={{ width: "14%", textAlign: "right" }}>Too close</th>
+          </tr>
+        </thead>
+        <tbody>
+          {genes.map((g) => (
+            <tr key={g.gene}>
+              <th scope="row" style={{ fontWeight: 600 }}>
+                {g.label}
+              </th>
+              <td>
+                <span className="lean-bar" title={`${g.label}: ${cards.map((c: any) => `${g.closer[c.letter] ?? 0} closer to ${c.letter}`).join(", ")}, ${g.tie} too close to call`}>
+                  {cards.map((c: any, i: number) =>
+                    g.closer[c.letter] ? <b key={c.letter} style={{ width: `${(g.closer[c.letter] / Math.max(1, g.records)) * 100}%`, background: LEAN_COLORS[i % 4] }} /> : null,
+                  )}
+                  {g.tie > 0 && <b className="tie" style={{ width: `${(g.tie / Math.max(1, g.records)) * 100}%` }} />}
+                </span>
+              </td>
+              {cards.map((c: any) => (
+                <td key={c.letter} className="mono" style={{ textAlign: "right" }}>
+                  {fmt(g.closer[c.letter] ?? 0)}
+                </td>
+              ))}
+              <td className="mono" style={{ textAlign: "right", color: "var(--grey)" }}>
+                {fmt(g.tie)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function RefsHelp({ margin, main, onClose }: { margin: number; main: string; onClose: () => void }) {
+  return (
+    <Dialog title="How records and genes are matched to references" onClose={onClose} width={560}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h2 className="h2">References used</h2>
+        <button className="btn g" onClick={onClose} aria-label="Close">
+          Close
+        </button>
+      </div>
+      <div className="help-box">
+        <div>
+          <b>Used by</b>
+          <p>Every record is processed against one reference. It keeps the main reference ({main}) unless another fits it at least {fmt(margin)} points better, on a 0–100 fit of protein length × coverage × identity. The letter in front of each record in the matrix is the one it used.</p>
+        </div>
+        <div>
+          <b>Fits best</b>
+          <p>How many records each reference fits best, used or not. When this is higher than “Used by”, those records fit another reference only slightly better and kept {main}: references that close lift a record the same way.</p>
+        </div>
+        <div>
+          <b>Gene by gene</b>
+          <p>For each gene, in how many records its protein is clearly closer to one reference: by at least 1 identity point and 3 amino acids. Smaller gaps are “too close to call”. A gene that keeps leaning to another reference is worth a look; this is not a recombination test.</p>
+        </div>
+        <div>
+          <b>Show a reference’s records</b>
+          <p>Filters the matrix below to the records that used that reference. The matrix columns are the same genes for every reference, because all references share the run’s gene names.</p>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+

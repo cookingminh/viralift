@@ -364,12 +364,17 @@ def gene_list(run: Run) -> List[Dict[str, Any]]:
         from app.src.features.multi_ref import gene_owners
         owners = gene_owners(run.references)
     letters = _letters(run)
+    # Every reference shares the run's gene names: a column names the
+    # references only when some of them lack the gene.
+    has = {r.label: {x.get("name") for x in r.features} for r in run.references} if run.several else {}
     out = []
     for f in run.run_features():
         name = f.get("name") or f.get("raw_name")
+        holders = [letters.get(label) for label, names in has.items() if name in names]
         out.append({
             "name": name, "label": labels.get(name, name), "start": int(f["start"]), "end": int(f["end"]),
-            "strand": f.get("strand") or "+", "ref": letters.get(owners.get(name)) if owners else None,
+            "strand": f.get("strand") or "+",
+            "ref": "".join(holders) if owners and 0 < len(holders) < len(has) else None,
         })
     return out
 
@@ -526,6 +531,24 @@ def references_view(run: Run, display: Results) -> Dict[str, Any]:
         if choice.is_split:
             split += 1
     added = sum(c.added for c in run.reference_choices.values())
+    # Which reference each record and each gene is actually closest to, used or not.
+    closest = Counter()
+    lean: Dict[str, Counter] = {}
+    for choice in run.reference_choices.values():
+        if choice.fits:
+            best = max(f.fit for f in choice.fits)
+            first = next(f for f in choice.fits if f.fit == best)
+            closest[letters.get(first.label)] += 1
+        for a in choice.affinities:
+            lean.setdefault(a.name, Counter())[letters.get(a.closest) if a.leans else "tie"] += 1
+    labels = label_map(run)
+    order = [f["name"] for f in run.run_features()]
+    genes = [{"gene": name, "label": labels.get(name, name), "records": sum(lean[name].values()),
+              "closer": {letters.get(r.label): lean[name].get(letters.get(r.label), 0) for r in run.references},
+              "tie": lean[name].get("tie", 0)}
+             for name in sorted(lean, key=lambda n: order.index(n) if n in order else len(order))]
+    for card in cards:
+        card["closest"] = closest.get(card["letter"], 0)
     key = ("compare-run", tuple(r.label for r in run.references))
     if key not in run.export:
         run.export[key] = compare_payload(run.references)
@@ -538,6 +561,8 @@ def references_view(run: Run, display: Results) -> Dict[str, Any]:
         "kept_over": kept_over,
         "split": split,
         "added": added,
+        "genes": genes,
+        "margin": round(SWITCH_MARGIN * 100, 1),
         "boundary": boundary,
         "compare": compare,
         "letters": letters,

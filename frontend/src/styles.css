@@ -530,3 +530,8 @@ g:hover > .gs:not(.on):not(.unknown) { fill: var(--mute); }
 .help-box { display: flex; flex-direction: column; gap: 14px; }
 .help-box b { font-size: 13.5px; }
 .help-box p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-3); }
+/* Results · references used, gene by gene */
+.lean-bar { display: flex; height: 10px; background: var(--hair); min-width: 120px; }
+.lean-bar b { display: block; height: 100%; }
+.lean-bar b.tie { background: repeating-linear-gradient(135deg, var(--rule) 0 2px, transparent 2px 5px); }
+table.lean td, table.lean th { padding-top: 6px; padding-bottom: 6px; }
