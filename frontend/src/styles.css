@@ -544,3 +544,9 @@ table.lean td, table.lean th { padding-top: 6px; padding-bottom: 6px; }
 .xs-in { font-weight: 600; }
 .xs-out { font-weight: 600; color: var(--signal-text); }
 .pick-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 12px; background: var(--paper); border-left: 0; box-shadow: inset 0 0 0 1.5px var(--ink); font-size: 13.5px; }
+/* Results · matrix and record side by side on wide windows */
+.res-stack { display: flex; flex-direction: column; gap: 28px; }
+.res-split { display: grid; grid-template-columns: minmax(560px, 1fr) minmax(580px, 1.2fr); gap: 24px; align-items: start; }
+.res-split > .res-left { position: sticky; top: 64px; }
+.res-split > .res-right { min-width: 0; }
+.wrap:has(.res-split) { max-width: 1840px; }

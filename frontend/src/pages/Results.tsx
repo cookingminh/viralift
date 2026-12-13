@@ -37,6 +37,9 @@ export function Results({
   // Picking a column sorts by that gene's identity (lowest first) and makes it
   // the gene the footer exports; clearing it puts the previous sort back.
   const sortBefore = useRef<string | null>(null);
+  // Wide windows: matrix on the left (pinned, as tall as the window allows),
+  // the record on the right.
+  const split = useSplit();
   const pickColumn = (gene: string | null) => {
     if (gene) {
       if (!focus) sortBefore.current = sort;
@@ -335,7 +338,8 @@ export function Results({
         </button>
       </div>
 
-      <section className="sec" id="matrix">
+      <div className={split.on && sel.record ? "res-split" : "res-stack"}>
+      <section className="sec res-left" id="matrix">
         <div className="sec-head">
           <h2 className="h2">
             <span className="num">①</span> Records × genes
@@ -401,6 +405,7 @@ export function Results({
           focus={focus}
           onSelect={select}
           onFocus={pickColumn}
+          height={split.on && sel.record ? split.matrixHeight : undefined}
         />
         <Fold id="matrix-legend" label="Legend and keys">
           <MatrixLegend />
@@ -411,7 +416,8 @@ export function Results({
       </section>
 
       {sel.record && (
-        <RecordPanel
+        <div className="res-right">
+          <RecordPanel
             run={run}
             recordId={sel.record}
             gene={sel.gene}
@@ -419,7 +425,9 @@ export function Results({
             nav={{ index, total: records.length, prev: () => stepRecord(-1), next: () => stepRecord(1) }}
             onChanged={() => load().catch(() => {})}
           />
+        </div>
       )}
+      </div>
 
       <footer className="foot">
         <button className="btn a" disabled={!exportGene || !!busy} onClick={exportGeneNow}>
@@ -634,5 +642,21 @@ function RefsHelp({ margin, main, onClose }: { margin: number; main: string; onC
       </div>
     </Dialog>
   );
+}
+
+// Side by side from SPLIT_MIN px; the matrix then fills the window's height.
+const SPLIT_MIN = 1180;
+function useSplit() {
+  const read = () => ({
+    on: typeof window !== "undefined" && window.innerWidth >= SPLIT_MIN,
+    matrixHeight: typeof window !== "undefined" ? Math.max(320, window.innerHeight - 400) : 460,
+  });
+  const [state, setState] = useState(read);
+  useEffect(() => {
+    const on = () => setState(read());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return state;
 }
 

@@ -56,7 +56,7 @@ export function Matrix(props: {
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setW(Math.max(560, Math.floor(el.clientWidth)));
+    const measure = () => setW(Math.max(480, Math.floor(el.clientWidth)));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
