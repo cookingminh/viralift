@@ -535,3 +535,7 @@ g:hover > .gs:not(.on):not(.unknown) { fill: var(--mute); }
 .lean-bar b { display: block; height: 100%; }
 .lean-bar b.tie { background: repeating-linear-gradient(135deg, var(--rule) 0 2px, transparent 2px 5px); }
 table.lean td, table.lean th { padding-top: 6px; padding-bottom: 6px; }
+/* Record · gene in the export or not */
+.xs { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: 12px; }
+.xs-in { font-weight: 600; }
+.xs-out { font-weight: 600; color: var(--signal-text); }

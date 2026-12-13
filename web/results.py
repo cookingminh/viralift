@@ -733,7 +733,29 @@ def gene_view(run: Run, record_id: str, name: str) -> Dict[str, Any]:
     view["cutoffs"] = {"coverage": run.options["min_coverage"] * 100, "identity": run.options["min_identity"] * 100}
     view["check"] = _check_view(run, record_id, lf)
     view["on_record"] = _reference_on_record(run, record_id, lf)
+    view["export"] = _export_state(run, record_id, lf, labels.get(lf.name, lf.name))
     return view
+
+
+def _export_state(run: Run, record_id: str, lf: LiftedFeature, gene: str) -> Dict[str, Any]:
+    """Whether the gene goes into the FASTA export, and why not.
+
+    `filters` is the reason the export's filters leave it out (None: they let
+    it in); approving is only worth offering then."""
+    key = export_key(record_id, lf, gene)
+    settings = export_settings(run)
+    approved, excluded = key in run.approved, key in run.excluded
+    filters = _left_out_reason(lf, False, False, settings)
+    now = _left_out_reason(lf, approved, excluded, settings)
+    return {
+        "in": now is None,
+        "approved": approved,
+        "excluded": excluded,
+        "reason": now[1] if now else None,
+        "filters": filters[1] if filters else None,
+        "can_approve": bool(lf.sequence) and filters is not None and filters[0] != "no_sequence",
+        "approval_counts": bool(settings.get("include_review")),
+    }
 
 
 def _reference_on_record(run: Run, record_id: str, lf: LiftedFeature) -> Optional[List[int]]:

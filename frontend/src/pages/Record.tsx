@@ -2,7 +2,7 @@
 // Results page (R1 on the design canvas): the two-track genome map, the gene
 // detail with its annotation check (C09) and "why this reference" (C10).
 // Nothing here changes the URL by itself, so the page never jumps.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { api, fmt, pct } from "../api";
 import { RecordMap, SpanTrack, zoomControls, type View } from "../maps";
 import { STATUS_HELP, statusLabel } from "../status";
@@ -295,20 +295,18 @@ export function RecordPanel({
             </table>
             {d.ref_start !== null && (
               <>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button
-                    className={`btn${d.approved ? "" : " p"}`}
-                    disabled={!!busy || !d.has_sequence}
-                    onClick={() => action("keep")}
-                    title={d.has_sequence ? "Export this gene even if it misses the filters" : "No sequence to export"}
-                  >
-                    {busy === "keep" ? <Spinner /> : null} {d.approved ? "✓ Approved for export · undo" : "Approve for export"}
-                  </button>
-                  <button className="btn g o" disabled={!!busy} onClick={() => action("exclude")}>
-                    {d.excluded ? "Include again" : "Exclude"}
-                  </button>
-                </div>
-                {d.excluded && <span className="s">Left out of the export.</span>}
+                {d.export ? (
+                  <ExportControls x={d.export} busy={busy} action={action} />
+                ) : (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button className={`btn${d.approved ? "" : " p"}`} disabled={!!busy || !d.has_sequence} onClick={() => action("keep")}>
+                      {busy === "keep" ? <Spinner /> : null} {d.approved ? "✓ Approved for export · undo" : "Approve for export"}
+                    </button>
+                    <button className="btn g o" disabled={!!busy} onClick={() => action("exclude")}>
+                      {d.excluded ? "Include again" : "Exclude"}
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </section>
@@ -406,6 +404,54 @@ export function RecordPanel({
           </table>
         </div>
       </section>
+    </div>
+  );
+}
+
+// Is this gene in the FASTA export? One action at a time: Exclude for a gene
+// the filters let in, Export anyway for one they leave out, undo for either.
+function ExportControls({ x, busy, action }: { x: any; busy: string | null; action: (a: string) => void }) {
+  let line: ReactNode;
+  let button: ReactNode = null;
+  if (x.excluded) {
+    line = <span className="xs-out">Left out: excluded by you</span>;
+    button = (
+      <button className="btn" disabled={!!busy} onClick={() => action("exclude")}>
+        {busy === "exclude" ? <Spinner /> : null} Include again
+      </button>
+    );
+  } else if (x.approved) {
+    line = x.in ? (
+      <span className="xs-in">✓ In the export · approved by you</span>
+    ) : (
+      <span className="xs-out">Approved, but approved genes are off in the export settings</span>
+    );
+    button = (
+      <button className="btn" disabled={!!busy} onClick={() => action("keep")}>
+        {busy === "keep" ? <Spinner /> : null} Undo approval
+      </button>
+    );
+  } else if (x.in) {
+    line = <span className="xs-in">✓ In the export</span>;
+    button = (
+      <button className="btn g o" disabled={!!busy} onClick={() => action("exclude")}>
+        {busy === "exclude" ? <Spinner /> : null} Exclude
+      </button>
+    );
+  } else {
+    line = <span className="xs-out">Left out: {(x.filters ?? x.reason ?? "").replace(/ · not approved$/, "")}</span>;
+    if (x.can_approve) {
+      button = (
+        <button className="btn p" disabled={!!busy} onClick={() => action("keep")} title="Put it in the export despite the filters">
+          {busy === "keep" ? <Spinner /> : null} Export anyway
+        </button>
+      );
+    }
+  }
+  return (
+    <div className="xs">
+      {line}
+      {button}
     </div>
   );
 }
