@@ -424,10 +424,10 @@ function CheckPanel({ d, busy, action }: { d: any; rec: any; busy: string | null
   const cols = [ann && { key: "annotation", title: "Annotation", p: ann }, tbn && { key: "tblastn", title: "tblastn", p: tbn }].filter(Boolean) as { key: string; title: string; p: any }[];
   const rows: [string, (p: any) => string][] = [
     ["Coordinates", (p) => `${fmt(p.start)}–${fmt(p.end)}`],
-    ["Length", (p) => (p.length ? `${fmt(p.length)} nt` : "—")],
+    ["Length", (p) => (p.length || (p.start && p.end) ? `${fmt(p.length ?? Math.abs(p.end - p.start) + 1)} nt` : "—")],
     ["Identity", (p) => (p.identity != null ? `${p.identity}%` : "—")],
     ["Coverage", (p) => (p.coverage != null ? `${p.coverage}%` : "—")],
-    ["Status", (p) => p.status_label ?? "—"],
+    ["Status", (p) => p.status_label ?? p.status ?? "—"],
   ];
   return (
     <>
@@ -475,7 +475,9 @@ function CheckPanel({ d, busy, action }: { d: any; rec: any; busy: string | null
           <tbody>
             {rows.map(([label, value]) => {
               const vals = cols.map((col) => value(col.p));
-              const differs = vals.length > 1 && vals.some((v) => v !== vals[0]);
+              // a value one side lacks is not a difference
+              const known = vals.filter((v) => v !== "—");
+              const differs = known.length > 1 && known.some((v) => v !== known[0]);
               return (
                 <tr key={label}>
                   <th scope="row" style={{ fontWeight: 600 }}>
