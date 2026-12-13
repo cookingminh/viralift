@@ -504,6 +504,12 @@ g:hover > .gs:not(.on):not(.unknown) { fill: var(--mute); }
 .cmp-track .g.d { background: var(--signal); color: #fff; }
 .cmp-track .g.miss { background: transparent; border: 1px dashed var(--signal); }
 .cmp-pct { width: var(--pct); flex: none; text-align: right; font: 600 12.5px 'JetBrains Mono', monospace; }
+.cmp .legend .sw { width: 18px; height: 10px; box-sizing: border-box; }
+.sw.g-base { background: var(--ink); }
+.sw.g-same { background: var(--ref); }
+.sw.g-moved { background: var(--signal); }
+.sw.g-miss { border: 1px dashed var(--signal); }
+.cmp .legend .mono { font: 600 12px 'JetBrains Mono', monospace; color: var(--ink); width: 18px; text-align: center; }
 .cmp-pct .pill { font-family: Inter, sans-serif; padding: 1px 6px; font-size: 11px; }
 .cmp-diffs { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; border-top: 1px solid var(--rule); padding-top: 14px; }
 .cmp-list { flex: 0 1 400px; min-width: 260px; display: flex; flex-direction: column; gap: 6px; }

@@ -187,7 +187,7 @@ export function ReferenceCompare({ cards, pairs, min, query }: { cards: Card[]; 
   return (
     <section className="sec cmp">
       <div className="sec-head">
-        <h2 className="h2">How your references differ</h2>
+        <h2 className="h2">Reference differences</h2>
         <span className="s">
           {cards.length} references · {baseCard.feature_type} genes · named by {cards[0]?.alias ?? "no alias config yet"}
         </span>
@@ -261,8 +261,27 @@ export function ReferenceCompare({ cards, pairs, min, query }: { cards: Card[]; 
           })}
         </ol>
         <div className="legend">
-          <span>Click a reference to compare the others with it. Right: protein identity with {base}.</span>
-          <span style={{ color: "var(--signal-text)", fontWeight: 600 }}>Orange: starts or ends somewhere else. Dashed: missing.</span>
+          <span>
+            <i className="sw g-base" /> Base ({base})
+          </span>
+          <span>
+            <i className="sw g-same" /> Same start and end
+          </span>
+          <span>
+            <i className="sw g-moved" /> Starts or ends elsewhere
+          </span>
+          <span>
+            <i className="sw g-miss" /> Missing
+          </span>
+          <span>
+            <b className="mono">%</b> Protein identity with {base}
+          </span>
+          <span>
+            <svg width="11" height="13" viewBox="0 0 11 13" aria-hidden="true">
+              <path d="M1 1v10l2.6-2.4L5.6 12l1.8-.9-2-3.4H9z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+            </svg>{" "}
+            Click a row to make it the base
+          </span>
           {base !== main && (
             <button className="linkbtn" onClick={() => setBase(main)}>
               Back to {main} (main)
