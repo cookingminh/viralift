@@ -3,7 +3,8 @@
     python desktop/scripts/smoke_backend.py
 
 Checks: the server starts within three minutes, finds the bundled tblastn, seeds a
-fresh data folder with the bundled alias configs, and serves the UI.
+fresh data folder with the bundled alias configs, serves the UI, and can verify
+HTTPS certificates (the update check reaches GitHub).
 """
 from __future__ import annotations
 
@@ -63,6 +64,10 @@ def main() -> None:
             assert viruses, "no alias configs were seeded"
             page = get(base + "/")
             assert "<div id=\"root\">" in page, "UI not served"
+            update = get(base + "/api/update")
+            print("update:", update)
+            # A network hiccup is not the build's fault; a certificate error is.
+            assert "CERTIFICATE" not in str(update.get("error") or ""), "HTTPS certificates not found"
             print("smoke test passed")
         finally:
             process.stdin.close()   # the backend exits when its stdin closes

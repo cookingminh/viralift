@@ -14,6 +14,7 @@ datas = [(path, "app/config") for path in glob.glob(os.path.join(ROOT, "app", "c
 datas.append((os.path.join(ROOT, "frontend", "dist"), "frontend/dist"))
 # Biopython's data files: the BLOSUM62 matrix the annotation check aligns with.
 datas += collect_data_files("Bio")
+datas += collect_data_files("certifi")   # CA bundle; see viralift_server.py
 
 hiddenimports = (
     collect_submodules("app")
