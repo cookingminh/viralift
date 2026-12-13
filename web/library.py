@@ -429,10 +429,12 @@ def crawl(body: Dict[str, Any], report: Callable) -> Dict[str, Any]:
     email, api_key = _ncbi(body)
     fetch_mod.configure(email, api_key)
     stamp = date.today().strftime("%Y%m%d")
-    out = CRAWL_DIR / f"{stamp}_{(body.get('virus') or 'crawl').replace(' ', '_')}"
+    # a typed organism can hold "/" or brackets: keep the folder name plain
+    name = re.sub(r"[^\w.-]+", "_", (body.get("virus") or "crawl").strip()).strip("_") or "crawl"
+    out = CRAWL_DIR / f"{stamp}_{name}"
     index = 2
     while out.exists():
-        out = CRAWL_DIR / f"{stamp}_{(body.get('virus') or 'crawl').replace(' ', '_')}_{index}"
+        out = CRAWL_DIR / f"{stamp}_{name}_{index}"
         index += 1
     out.mkdir(parents=True)
     raw_path = out / "raw_combined.gb"
@@ -449,14 +451,16 @@ def crawl(body: Dict[str, Any], report: Callable) -> Dict[str, Any]:
     if body.get("use_ledger", True):
         split_mod.append_ledger(LEDGER, summary["new_accessions"])
     report(2, 2, "Done")
-    return crawl_summary(out, summary)
+    # an unregistered virus asked for by name: its records are the unmatched ones
+    return crawl_summary(out, summary, (body.get("virus") or "").strip() if body.get("custom") else None)
 
 
-def crawl_summary(out: Path, summary: Dict[str, Any]) -> Dict[str, Any]:
+def crawl_summary(out: Path, summary: Dict[str, Any], unmatched_label: Optional[str] = None) -> Dict[str, Any]:
     files = []
     for key, n in sorted(summary.get("counts", {}).items()):
         path = Path(summary["files"][key])
-        files.append({"key": key, "label": "Unmatched records" if key == split_mod.UNMATCHED else key,
+        unmatched = unmatched_label or "Unmatched records"
+        files.append({"key": key, "label": unmatched if key == split_mod.UNMATCHED else key,
                       "file": path.name, "path": str(path), "records": n})
     return {
         "folder": str(out),

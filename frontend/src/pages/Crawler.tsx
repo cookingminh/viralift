@@ -1,5 +1,5 @@
 // Data crawler (C12)
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, download, fmt, waitJob, type Job } from "../api";
 import { useChrome } from "../App";
 import { Banner, Check, Seg, Spinner, useAction } from "../ui";
@@ -60,7 +60,13 @@ export function Crawler({ go }: { go: (p: string) => void }) {
       setNcbi({ email: s.ncbi_email, key: s.ncbi_api_key.set });
     })().catch(() => setNcbi({ email: "", key: false }));
   }, []);
-  const body = useMemo(() => ({ ...form, manual: editing ? form.manual : "" }), [form, editing]);
+  // "Other virus": not registered yet, so the organism typed below names it.
+  const other = form.virus === OTHER;
+  const body = useMemo(
+    () => ({ ...form, virus: form.virus === OTHER ? form.organism.trim() : form.virus, custom: form.virus === OTHER, manual: editing ? form.manual : "" }),
+    [form, editing],
+  );
+  const organismRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (editing) return;
     const t = setTimeout(() => api.post("/crawler/query", body).then((q) => setQuery(q.query)), 200);
@@ -134,6 +140,12 @@ export function Crawler({ go }: { go: (p: string) => void }) {
                     className="inp"
                     value={form.virus}
                     onChange={(e) => {
+                      if (e.target.value === OTHER) {
+                        // genome sizes differ: the PRRSV-sized length filter would hide most records
+                        setForm({ ...form, virus: OTHER, organism: "", use_length: false });
+                        setTimeout(() => organismRef.current?.focus(), 0);
+                        return;
+                      }
                       const v = viruses.find((x) => x.virus === e.target.value);
                       setForm({ ...form, virus: e.target.value, organism: v?.organism ?? form.organism });
                     }}
@@ -143,6 +155,7 @@ export function Crawler({ go }: { go: (p: string) => void }) {
                         {v.virus}
                       </option>
                     ))}
+                    <option value={OTHER}>Other virus…</option>
                   </select>
                 </div>
                 <div className="fld">
@@ -159,7 +172,15 @@ export function Crawler({ go }: { go: (p: string) => void }) {
                 </div>
                 <div className="fld span2">
                   <label htmlFor="c4">NCBI organism</label>
-                  <input id="c4" className="inp" value={form.organism} onChange={(e) => set("organism", e.target.value)} />
+                  <input
+                    id="c4"
+                    ref={organismRef}
+                    className="inp"
+                    value={form.organism}
+                    placeholder={other ? "As NCBI names it, e.g. African swine fever virus" : ""}
+                    onChange={(e) => set("organism", e.target.value)}
+                  />
+                  {other && <span className="s">Not registered yet: its records are saved in one file, and the virus is set up when you first run them.</span>}
                 </div>
                 <div className="fld">
                   <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -244,11 +265,11 @@ export function Crawler({ go }: { go: (p: string) => void }) {
           )}
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             {form.by === "query" && (
-              <button className="btn" disabled={!!busy} onClick={doCount}>
+              <button className="btn" disabled={!!busy || (form.by === "query" && other && !form.organism.trim())} onClick={doCount}>
                 {busy === "count" ? <Spinner /> : null} Count
               </button>
             )}
-            <button className="btn a" style={{ flex: 1 }} disabled={!!busy || (form.by === "accessions" && !form.accessions.trim())} onClick={crawl}>
+            <button className="btn a" style={{ flex: 1 }} disabled={!!busy || (form.by === "accessions" && !form.accessions.trim()) || (form.by === "query" && other && !form.organism.trim())} onClick={crawl}>
               {busy === "crawl" ? <Spinner /> : null} Download and split
             </button>
           </div>
@@ -321,3 +342,6 @@ export function Crawler({ go }: { go: (p: string) => void }) {
     </main>
   );
 }
+
+const OTHER = "__other";
+
