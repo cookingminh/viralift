@@ -2,7 +2,7 @@
 // A compact run summary, the Records × genes matrix, then the selected record
 // and gene opened right under it. Selecting never changes the page or scrolls
 // it: the selection is written into the URL with replaceState only.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, download, fmt, pct } from "../api";
 import { useChrome } from "../App";
 import { Matrix, MatrixLegend } from "../Matrix";
@@ -34,6 +34,19 @@ export function Results({
   const [sort, setSort] = useState("review");
   const [refFilter, setRefFilter] = useState("all");
   const [focus, setFocus] = useState<string | null>(null);
+  // Picking a column sorts by that gene's identity (lowest first) and makes it
+  // the gene the footer exports; clearing it puts the previous sort back.
+  const sortBefore = useRef<string | null>(null);
+  const pickColumn = (gene: string | null) => {
+    if (gene) {
+      if (!focus) sortBefore.current = sort;
+      if (sort !== "identity" && sort !== "coverage") setSort("identity");
+    } else if (sortBefore.current) {
+      setSort(sortBefore.current);
+      sortBefore.current = null;
+    }
+    setFocus(gene);
+  };
   const [sel, setSel] = useState<{ record: string | null; gene: string | null }>({ record: initial?.record ?? null, gene: initial?.gene ?? null });
   const [flagIndex, setFlagIndex] = useState(-1);
   const [showErrors, setShowErrors] = useState(false);
@@ -176,6 +189,7 @@ export function Results({
   }, [stepFlag, stepRecord, stepGene]);
 
   if (!view) return <Loading />;
+  const focusLabel = view.genes.find((g: any) => g.name === focus)?.label ?? focus;
   const n = view.numbers;
   const passRate = n.features ? (100 * n.passing) / n.features : 0;
   const exportGene = focus ?? sel.gene ?? view.default_export_gene;
@@ -366,6 +380,16 @@ export function Results({
           </select>
           <input className="inp sm" aria-label="Search record ID" placeholder="Search record ID" style={{ flex: "1 1 160px" }} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
+        {focus && (
+          <div className="pick-bar" role="status">
+            <span>
+              <b>{focusLabel}</b> picked · rows sorted by {sort === "coverage" ? "coverage" : "identity"} of {focusLabel}, lowest first · the button below exports {focusLabel} as FASTA
+            </span>
+            <button className="linkbtn" onClick={() => pickColumn(null)}>
+              Clear
+            </button>
+          </div>
+        )}
         <Matrix
           genes={mapRef ? mapRef.genes : view.genes}
           refId={mapRef ? mapRef.id : view.reference?.id ?? ""}
@@ -376,7 +400,7 @@ export function Results({
           selected={sel}
           focus={focus}
           onSelect={select}
-          onFocus={setFocus}
+          onFocus={pickColumn}
         />
         <Fold id="matrix-legend" label="Legend and keys">
           <MatrixLegend />
