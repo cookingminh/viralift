@@ -1,7 +1,7 @@
 // Genome maps in the Swiss data-ink style. Geometry follows the canvas
 // (gm.py, from the old ViraLift_Genome_Map.html): reading-frame lanes, arrow
 // genes, ribbons reference → record, a raw-hit lane, leader labels.
-import { ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const C = {
   ink: "var(--ink)",
@@ -305,16 +305,34 @@ export function RecordMap(props: {
     const nb = center + (b - center) / factor;
     props.setView(clamp(na, nb));
   };
+  // Ctrl/⌘ + wheel zooms; a sideways scroll (trackpad, or Shift + wheel) pans.
+  // A native listener, so the page itself does not zoom or scroll meanwhile.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const wheel = useRef<(e: WheelEvent) => void>();
+  wheel.current = (e: WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      zoomAt(toData(e.clientX), e.deltaY < 0 ? 1.5 : 1 / 1.5);
+      return;
+    }
+    if (!props.view) return;
+    const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+    if (!dx) return;
+    e.preventDefault();
+    const box = svgRef.current!.getBoundingClientRect();
+    const shift = (((dx / box.width) * W) / (x1 - x0)) * (b - a);
+    props.setView(clamp(a + shift, b + shift));
+  };
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const on = (e: WheelEvent) => wheel.current?.(e);
+    el.addEventListener("wheel", on, { passive: false });
+    return () => el.removeEventListener("wheel", on);
+  }, []);
 
   return (
-    <div
-      className={`map-wrap ${props.view ? (grabbing ? "grabbing" : "grab") : ""}`}
-      onWheel={(e) => {
-        if (!(e.ctrlKey || e.metaKey)) return;
-        e.preventDefault();
-        zoomAt(toData(e.clientX), e.deltaY < 0 ? 1.5 : 1 / 1.5);
-      }}
-    >
+    <div ref={wrapRef} className={`map-wrap ${props.view ? (grabbing ? "grabbing" : "grab") : ""}`}>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
@@ -487,6 +505,74 @@ export function RecordMap(props: {
           )}
         </g>
       </svg>
+      {props.view && (
+        <MapScroll
+          lo={lo}
+          hi={hi}
+          a={a}
+          b={b}
+          left={(x0 / W) * 100}
+          right={((W - x1) / W) * 100}
+          genes={props.refGenes}
+          onPan={(na) => props.setView(clamp(na, na + (b - a)))}
+        />
+      )}
+    </div>
+  );
+}
+
+// The zoomed window over the whole map: drag it, click the track, or use the arrow keys.
+function MapScroll(props: { lo: number; hi: number; a: number; b: number; left: number; right: number; genes: Gene[]; onPan: (a: number) => void }) {
+  const { lo, hi, a, b } = props;
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; a: number } | null>(null);
+  const total = Math.max(1, hi - lo);
+  const span = b - a;
+  const pc = (v: number) => ((v - lo) / total) * 100;
+  const perPx = () => total / Math.max(1, track.current?.clientWidth ?? 1);
+  return (
+    <div
+      ref={track}
+      className="map-scroll"
+      style={{ marginLeft: `${props.left}%`, marginRight: `${props.right}%` }}
+      role="scrollbar"
+      aria-label="Visible part of the map"
+      aria-orientation="horizontal"
+      aria-valuemin={Math.round(lo)}
+      aria-valuemax={Math.round(hi - span)}
+      aria-valuenow={Math.round(a)}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? span : span * 0.2;
+        if (e.key === "ArrowLeft") props.onPan(a - step);
+        else if (e.key === "ArrowRight") props.onPan(a + step);
+        else if (e.key === "Home") props.onPan(lo);
+        else if (e.key === "End") props.onPan(hi - span);
+        else return;
+        e.preventDefault();
+      }}
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement).classList.contains("thumb")) return;
+        const box = track.current!.getBoundingClientRect();
+        props.onPan(lo + ((e.clientX - box.left) / box.width) * total - span / 2);
+      }}
+    >
+      {props.genes.map((g) => (
+        <span key={`${g.name}-${g.start}`} className="mg" style={{ left: `${pc(g.start)}%`, width: `${pc(g.end) - pc(g.start)}%` }} />
+      ))}
+      <span
+        className="thumb"
+        style={{ left: `${pc(a)}%`, width: `${(span / total) * 100}%` }}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { x: e.clientX, a };
+        }}
+        onPointerMove={(e) => {
+          if (drag.current) props.onPan(drag.current.a + (e.clientX - drag.current.x) * perPx());
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+      />
     </div>
   );
 }

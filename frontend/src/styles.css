@@ -517,3 +517,12 @@ g:hover > .gs:not(.on):not(.unknown) { fill: var(--mute); }
 .cmp-facts .mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
 .cmp-facts .o { color: var(--signal-text); font-weight: 600; }
 @media (max-width: 720px) { .cmp-map { --who: 40px; --pct: 52px; } .cmp-who .clip { display: none; } }
+
+/* Record map · scrollbar when zoomed (maps.tsx MapScroll) */
+.map-scroll { position: relative; height: 14px; margin-top: 6px; background: var(--wash); border: 1px solid var(--rule); cursor: pointer; touch-action: none; }
+.map-scroll:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.map-scroll .mg { position: absolute; top: 4px; bottom: 4px; background: var(--mute); pointer-events: none; }
+.map-scroll .thumb { position: absolute; top: -1px; bottom: -1px; min-width: 8px; box-sizing: border-box; border: 2px solid var(--ink); background: color-mix(in srgb, var(--ink) 18%, transparent); cursor: grab; }
+.map-scroll .thumb:active { cursor: grabbing; background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.place-cmp td.diff { color: var(--signal-text); font-weight: 600; }
+.place-cmp th .pill { margin-left: 6px; padding: 0 6px; font-size: 11px; vertical-align: 1px; }

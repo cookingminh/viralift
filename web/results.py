@@ -718,10 +718,22 @@ def _reference_on_record(run: Run, record_id: str, lf: LiftedFeature) -> Optiona
 def _check_view(run: Run, record_id: str, lf: LiftedFeature) -> Optional[Dict[str, Any]]:
     """Annotation vs tblastn for a gene taken from the record's annotation."""
     annotated = lf.annotation if lf.annotation is not None else lf
-    if annotated.method != "direct" or annotated.ref_start is None or lf.status == NOT_IN_SEQUENCE:
-        return None
-    lines: List[str] = []
     gene = label_map(run).get(lf.name, lf.name)
+    if lf.status == NOT_IN_SEQUENCE or lf.query_start is None:
+        return None
+    if annotated.method != "direct" or annotated.ref_start is None:
+        # placed by tblastn and not annotated on the record: the only placement
+        return {
+            "verdict": None,
+            "lines": [f"This record has no {gene} annotation, so tblastn's placement is the only one."],
+            "in_use": "tblastn",
+            "action": None,
+            "can_check": False,
+            "reference": _reference_on_record(run, record_id, lf),
+            "annotation": None,
+            "tblastn": _placement(lf),
+        }
+    lines: List[str] = []
     if annotated.annotation_check and annotated.best_match:
         lines.append(f"The annotated sequence matches {annotated.best_match} far better than {gene}.")
     run_row = _run_row(run, record_id, lf.name)
@@ -755,11 +767,18 @@ def _check_view(run: Run, record_id: str, lf: LiftedFeature) -> Optional[Dict[st
         "action": action,
         "can_check": can_check,
         "reference": ref_span,
-        "annotation": {"start": annotated.query_start, "end": annotated.query_end, "identity": _pct(annotated.identity),
-                       "coverage": _pct(annotated.coverage * 100 if annotated.coverage is not None else None)},
-        "tblastn": {"start": tblastn_row.query_start, "end": tblastn_row.query_end, "identity": _pct(tblastn_row.identity),
-                    "status": tblastn_row.status} if tblastn_row is not None else None,
+        "annotation": _placement(annotated),
+        "tblastn": _placement(tblastn_row) if tblastn_row is not None else None,
     }
+
+
+def _placement(row: LiftedFeature) -> Dict[str, Any]:
+    """One way of placing a gene, for the side-by-side table."""
+    coverage = row.coverage * 100 if row.coverage is not None else None
+    length = abs(row.query_end - row.query_start) + 1 if row.query_start is not None and row.query_end is not None else None
+    return {"start": row.query_start, "end": row.query_end, "length": length, "identity": _pct(row.identity),
+            "coverage": _pct(coverage), "status": row.status,
+            "status_label": STATUS_META.get(row.status, {}).get("label", row.status)}
 
 
 def gene_action(run: Run, record_id: str, name: str, action: str) -> Dict[str, Any]:
@@ -784,10 +803,15 @@ def gene_action(run: Run, record_id: str, name: str, action: str) -> Dict[str, A
         else:
             run.excluded.add(key)
             message = f"{gene} on {record_id} left out of the export."
-    elif action == "check":
-        manual_lift(run, record_id, lf.reference)
-        message = "Checked with tblastn."
-    elif action in ("use_tblastn", "relift"):
+    elif action in ("check", "relift"):
+        alt = next((f for f in manual_lift(run, record_id, lf.reference) if f.name == lf.name), None)
+        if alt is None or alt.status not in PASS_STATUSES or alt.query_start is None:
+            message = f"tblastn does not place {gene} on {record_id}; nothing changed."
+        elif (alt.query_start, alt.query_end) == (lf.query_start, lf.query_end):
+            message = f"tblastn places {gene} at the same position; nothing changed."
+        else:
+            message = f"tblastn places {gene} elsewhere: compare the two below and pick one."
+    elif action == "use_tblastn":
         run_row = _run_row(run, record_id, lf.name)
         if lf.annotation is None and run_row is not None and run_row.annotation is not None:
             run.choices.pop((record_id, lf.name), None)   # back to the run's own tblastn row
@@ -800,7 +824,7 @@ def gene_action(run: Run, record_id: str, name: str, action: str) -> Dict[str, A
                                           best_match=lf.best_match, annotation=lf)
             run.choices[(record_id, lf.name)] = alt
         run.choice_version += 1
-        message = f"{gene} on {record_id} now uses tblastn's placement."
+        message = f"{gene} on {record_id} now uses tblastn's placement. Use the annotation to switch back."
     elif action == "use_annotation":
         run_row = _run_row(run, record_id, lf.name)
         if run_row is not None and run_row.annotation is None:
@@ -808,7 +832,7 @@ def gene_action(run: Run, record_id: str, name: str, action: str) -> Dict[str, A
         elif lf.annotation is not None:
             run.choices[(record_id, lf.name)] = lf.annotation
         run.choice_version += 1
-        message = f"{gene} on {record_id} now uses the record's annotation."
+        message = f"{gene} on {record_id} now uses the record's annotation. Use tblastn to switch back."
     else:
         raise ValueError(f"Unknown action {action}")
     return {"ok": True, "message": message}

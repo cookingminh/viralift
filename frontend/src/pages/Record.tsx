@@ -193,7 +193,7 @@ export function RecordPanel({
           <span>Lanes are reading frames +1, +2, +3</span>
         </div>
         <div className="s">
-          Click a gene to open it · drag to pan · Ctrl + scroll to zoom.
+          Click a gene to open it · drag, scroll sideways or use the bar below to pan · Ctrl + scroll to zoom.
         </div>
         </Fold>
         {rec.placement.flipped && <p className="s">Reverse complement of the reference, shown mirrored.</p>}
@@ -303,9 +303,6 @@ export function RecordPanel({
                   >
                     {busy === "keep" ? <Spinner /> : null} {d.approved ? "✓ Approved for export · undo" : "Approve for export"}
                   </button>
-                  <button className="btn" disabled={!!busy} onClick={() => action("relift")}>
-                    {busy === "relift" ? <Spinner /> : null} Re-lift with tblastn
-                  </button>
                   <button className="btn g o" disabled={!!busy} onClick={() => action("exclude")}>
                     {d.excluded ? "Include again" : "Exclude"}
                   </button>
@@ -412,16 +409,28 @@ export function RecordPanel({
   );
 }
 
-function CheckPanel({ d, rec, busy, action }: { d: any; rec: any; busy: string | null; action: (a: string) => void }) {
+// Where the annotation and tblastn each place the gene, side by side, and
+// which one the run uses. Switching is always possible, both ways.
+function CheckPanel({ d, busy, action }: { d: any; rec: any; busy: string | null; action: (a: string) => void }) {
   const c = d.check;
-  const spans = [c.reference, c.annotation?.start ? [c.annotation.start, c.annotation.end] : null, c.tblastn?.start ? [c.tblastn.start, c.tblastn.end] : null].filter(Boolean) as number[][];
-  const lo = Math.min(...spans.map((s) => Math.min(...s))) - 60;
-  const hi = Math.max(...spans.map((s) => Math.max(...s))) + 60;
-  const same = c.tblastn && c.annotation && c.tblastn.start === c.annotation.start && c.tblastn.end === c.annotation.end;
+  const ann = c.annotation?.start ? c.annotation : null;
+  const tbn = c.tblastn?.start ? c.tblastn : null;
+  const spans = [c.reference, ann ? [ann.start, ann.end] : null, tbn ? [tbn.start, tbn.end] : null].filter(Boolean) as number[][];
+  const lo = Math.min(...spans.map((x) => Math.min(...x))) - 60;
+  const hi = Math.max(...spans.map((x) => Math.max(...x))) + 60;
+  const same = ann && tbn && tbn.start === ann.start && tbn.end === ann.end;
+  const both = ann && tbn;
+  const cols = [ann && { key: "annotation", title: "Annotation", p: ann }, tbn && { key: "tblastn", title: "tblastn", p: tbn }].filter(Boolean) as { key: string; title: string; p: any }[];
+  const rows: [string, (p: any) => string][] = [
+    ["Coordinates", (p) => `${fmt(p.start)}–${fmt(p.end)}`],
+    ["Length", (p) => (p.length ? `${fmt(p.length)} nt` : "—")],
+    ["Identity", (p) => (p.identity != null ? `${p.identity}%` : "—")],
+    ["Coverage", (p) => (p.coverage != null ? `${p.coverage}%` : "—")],
+    ["Status", (p) => p.status_label ?? "—"],
+  ];
   return (
     <>
-      <h2 className="h2">Annotation check</h2>
-      <p className="p">Where each places {d.label} on this record:</p>
+      <h2 className="h2">{both || c.can_check ? "Annotation or tblastn" : "Placement"}</h2>
       <div className="col" style={{ gap: 10 }}>
         <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
           <span className="lbl" style={{ width: 92 }}>
@@ -429,19 +438,14 @@ function CheckPanel({ d, rec, busy, action }: { d: any; rec: any; busy: string |
           </span>
           <SpanTrack lo={lo} hi={hi} span={c.reference} fill="var(--mute)" color="var(--ink)" text={c.reference ? `≈ ${fmt(c.reference[0])}–${fmt(c.reference[1])}` : "not lined up"} />
         </div>
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-          <span className="lbl" style={{ width: 92 }}>
-            Annotation
-          </span>
-          <SpanTrack
-            lo={lo}
-            hi={hi}
-            span={c.annotation?.start ? [c.annotation.start, c.annotation.end] : null}
-            fill="var(--ink)"
-            color="var(--paper)"
-            text={`${c.in_use === "annotation" ? "in use · " : ""}${c.annotation?.identity != null ? c.annotation.identity + "% identity" : ""}`}
-          />
-        </div>
+        {(ann || c.in_use === "annotation") && (
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <span className="lbl" style={{ width: 92 }}>
+              Annotation
+            </span>
+            <SpanTrack lo={lo} hi={hi} span={ann ? [ann.start, ann.end] : null} fill="var(--ink)" color="var(--paper)" text={c.in_use === "annotation" ? "in use" : ""} />
+          </div>
+        )}
         <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
           <span className="lbl" style={{ width: 92 }}>
             tblastn
@@ -449,12 +453,44 @@ function CheckPanel({ d, rec, busy, action }: { d: any; rec: any; busy: string |
           <SpanTrack
             lo={lo}
             hi={hi}
-            span={c.tblastn?.start ? [c.tblastn.start, c.tblastn.end] : null}
+            span={tbn ? [tbn.start, tbn.end] : null}
             fill="var(--lift)"
-            text={c.tblastn ? `${c.in_use === "tblastn" ? "in use · " : same ? "same position · " : ""}${c.tblastn.identity != null ? c.tblastn.identity + "%" : ""}` : c.can_check ? "not checked yet" : "no placement"}
+            text={tbn ? (c.in_use === "tblastn" ? "in use" : same ? "same position" : "") : c.can_check ? "not checked yet" : "no placement"}
           />
         </div>
       </div>
+      {cols.length > 1 && (
+        <table className="mx tl place-cmp">
+          <thead>
+            <tr>
+              <th style={{ width: "26%" }} />
+              {cols.map((col) => (
+                <th key={col.key}>
+                  {col.title} {c.in_use === col.key && <span className="pill f">In use</span>}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, value]) => {
+              const vals = cols.map((col) => value(col.p));
+              const differs = vals.length > 1 && vals.some((v) => v !== vals[0]);
+              return (
+                <tr key={label}>
+                  <th scope="row" style={{ fontWeight: 600 }}>
+                    {label}
+                  </th>
+                  {vals.map((v, i) => (
+                    <td key={cols[i].key} className={`mono${differs ? " diff" : ""}`}>
+                      {v}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
       {(c.lines.length > 0 || c.verdict) && (
         <Banner tone={c.verdict && c.verdict !== "confirmed" ? undefined : "k"}>
           {c.verdict && (
@@ -463,23 +499,28 @@ function CheckPanel({ d, rec, busy, action }: { d: any; rec: any; busy: string |
             </>
           )}
           {c.lines.join(" ")}
-          {same && d.status.includes("identity") && " The gene is right; the strain is simply distant from the reference — a closer reference would score it higher."}
+          {same && d.status.includes("identity") && " The gene is right; the strain is simply distant from the reference. A closer reference would score it higher."}
         </Banner>
       )}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button className="btn p" disabled={c.in_use === "annotation" || !!busy} onClick={() => action("use_annotation")}>
-          {c.in_use === "annotation" ? "Use the annotation · in use" : "Use the annotation"}
-        </button>
-        {c.can_check ? (
-          <button className="btn" disabled={!!busy} onClick={() => action("check")}>
-            {busy === "check" ? <Spinner /> : null} Check with tblastn
+      {(ann || c.can_check || c.action) && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button className={`btn${c.in_use === "annotation" ? "" : " p"}`} disabled={c.in_use === "annotation" || !!busy} onClick={() => action("use_annotation")}>
+            {c.in_use === "annotation" ? "✓ Using the annotation" : "Use the annotation"}
           </button>
-        ) : (
-          <button className="btn" disabled={c.in_use === "tblastn" || c.action !== "use_tblastn" || !!busy} onClick={() => action("use_tblastn")}>
-            {c.in_use === "tblastn" ? "Use tblastn · in use" : "Use tblastn"}
-          </button>
-        )}
-      </div>
+          {c.can_check ? (
+            <button className="btn" disabled={!!busy} onClick={() => action("check")}>
+              {busy === "check" ? <Spinner /> : null} Compare with tblastn
+            </button>
+          ) : (
+            tbn && !same && (
+              <button className={`btn${c.in_use === "tblastn" ? "" : " p"}`} disabled={c.in_use === "tblastn" || c.action !== "use_tblastn" || !!busy} onClick={() => action("use_tblastn")}>
+                {c.in_use === "tblastn" ? "✓ Using tblastn" : "Use tblastn"}
+              </button>
+            )
+          )}
+          {both && !same && <span className="s">Switch back at any time.</span>}
+        </div>
+      )}
     </>
   );
 }
