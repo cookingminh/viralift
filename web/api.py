@@ -156,15 +156,9 @@ async def upload_query(run_id: str, file: UploadFile = File(...)) -> Dict[str, A
 @app.post("/api/runs/{run_id}/references")
 async def upload_references(run_id: str, files: List[UploadFile] = File(...)) -> Dict[str, Any]:
     run = _run(run_id)
+    payload = [(f.filename or "reference.gb", await f.read()) for f in files]
     with run.lock:
-        keys = []
-        for f in files:
-            upload = core.save_upload(run, f.filename or "reference.gb", await f.read())
-            keys.append(f"upload:{upload['id']}")
-        if run.mode == "several":
-            run.ref_keys = list(dict.fromkeys(run.ref_keys + keys))
-        elif keys:
-            run.ref_key = keys[0]
+        core.add_reference_files(run, payload)
         return {**core.setup_view(run), **_state(run)}
 
 

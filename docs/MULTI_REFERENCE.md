@@ -189,8 +189,11 @@ per reference.
 
 ## In the UI
 
-- **Setup**: *One reference / Several references*. Pick saved references (the
-  query's virus's are pre-selected) and/or upload them, choose the main one.
+- **Setup**: one list of references, no mode switch. Add references by dropping
+  files (a file with a few records gives one reference per record) or from
+  *Saved references*; the query's virus's default is pre-selected. A second
+  reference turns the run into a multi-reference run; *Make main* picks the
+  main one.
   The comparison card shows the references, the stacked map, the pair in
   numbers, what the differences mean for the run (including, for two references
   closer than the switch margin, that unannotated records will almost all keep

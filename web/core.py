@@ -130,9 +130,10 @@ class Run:
     # setup inputs
     query: Optional[Dict[str, Any]] = None   # {path, name, size, records, lengths, virus}
     uploads: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # upload id -> {path, name}
-    mode: str = "one"
-    ref_key: Optional[str] = None            # "saved:<id>" | "upload:<id>"
-    ref_keys: List[str] = field(default_factory=list)   # several references, main first
+    ref_keys: List[str] = field(default_factory=list)   # "saved:<id>" | "upload:<id>", main first
+    ref_suggested: bool = False              # ref_keys were filled in from the query's virus
+    mode: str = "one"                        # derived from ref_keys (sync_refs)
+    ref_key: Optional[str] = None            # the reference when there is exactly one
     options: Dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_OPTIONS))
     preview_cache: Dict[Any, Any] = field(default_factory=dict, repr=False)
 
@@ -286,17 +287,84 @@ def set_query_file(run: Run, path: Path, name: Optional[str] = None) -> Dict[str
     return run.query
 
 
+def sync_refs(run: Run) -> None:
+    """One list of references, main first: one reference or several."""
+    run.ref_keys = list(dict.fromkeys(k for k in run.ref_keys if k))[:MAX_REFERENCES]
+    run.mode = "several" if len(run.ref_keys) > 1 else "one"
+    run.ref_key = run.ref_keys[0] if len(run.ref_keys) == 1 else None
+
+
 def _suggest_references(run: Run) -> None:
-    """Pre-select the detected virus's saved reference(s), as Streamlit does."""
+    """Pre-select the detected virus's saved reference, unless the user chose."""
+    if run.ref_keys and not run.ref_suggested:
+        return
     virus = (run.query or {}).get("virus") or {}
-    saved = list_references()
-    suggestion = suggest_reference(virus.get("name"), saved)
-    if suggestion and not (run.ref_key or "").startswith("upload:"):
-        run.ref_key = f"saved:{suggestion['id']}"
-    matches = [e for e in saved if virus.get("name") and e.get("virus_name") == virus.get("name")]
-    matches.sort(key=lambda e: not e.get("default"))
-    if matches and not any(k.startswith("upload:") for k in run.ref_keys):
-        run.ref_keys = [f"saved:{e['id']}" for e in matches[:MAX_REFERENCES]]
+    suggestion = suggest_reference(virus.get("name"), list_references())
+    if suggestion:
+        run.ref_keys, run.ref_suggested = [f"saved:{suggestion['id']}"], True
+    elif run.ref_suggested:
+        run.ref_keys, run.ref_suggested = [], False
+    sync_refs(run)
+
+
+def add_reference_files(run: Run, files: List[Tuple[str, bytes]]) -> None:
+    """Add uploaded reference files. A file with a few records gives one
+    reference per record; one with many is a query file, not references."""
+    new_keys: List[str] = []
+    staged: List[Tuple[str, bytes]] = []
+    for name, data in files:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", BiopythonParserWarning)
+            try:
+                records = list(SeqIO.parse(io.StringIO(data.decode("utf-8", "replace")), "genbank"))
+            except Exception as exc:
+                raise StepError(f"{name} could not be read as GenBank: {exc}") from exc
+        if not records:
+            raise StepError(f"{name} has no GenBank records.")
+        if len(records) > MAX_REFERENCES:
+            raise StepError(f"{name} has {len(records)} records. A reference is one annotated genome: is this the query file?")
+        if len(records) == 1:
+            staged.append((name, data))
+        else:
+            for record in records:
+                buffer = io.StringIO()
+                SeqIO.write(record, buffer, "genbank")
+                staged.append((f"{record.id}.gb", buffer.getvalue().encode()))
+    kept = 0 if run.ref_suggested else len(run.ref_keys)
+    if kept + len(staged) > MAX_REFERENCES:
+        raise StepError(f"Up to {MAX_REFERENCES} references. Remove one first.")
+    for name, data in staged:
+        new_keys.append(f"upload:{save_upload(run, name, data)['id']}")
+    # a dropped file replaces the suggested reference rather than joining it
+    run.ref_keys = new_keys if run.ref_suggested else run.ref_keys + new_keys
+    run.ref_suggested = False
+    sync_refs(run)
+
+
+def _reference_meta(run: Run, key: str) -> Dict[str, Any]:
+    """What the reference list shows for one reference."""
+    cache_key = ("meta", key)
+    if cache_key not in run.preview_cache:
+        try:
+            source = _source(run, key)
+            entry = source["entry"]
+            if entry:
+                meta = {"name": entry["id"], "virus": entry.get("virus_name"), "length": entry.get("length"),
+                        "genes": entry.get("genes"), "default": bool(entry.get("default")), "saved": True}
+            else:
+                record = _read_one(source["path"], source["name"])
+                genes = sum(1 for f in record.features if f.type in ("CDS", "mat_peptide"))
+                try:   # the registry's name, as saved references and the query use
+                    found = detect_virus_in_bytes(Path(source["path"]).read_bytes()[:DETECT_BYTES], REGISTRY_PATH)
+                except Exception:
+                    found = None
+                virus = found[0] if found else record.annotations.get("organism")
+                meta = {"name": record.id, "file": source["name"], "virus": virus,
+                        "length": len(record.seq), "genes": genes, "default": False, "saved": False}
+        except Exception as exc:
+            meta = {"name": key.partition(":")[2], "error": str(exc)}
+        run.preview_cache[cache_key] = meta
+    return {"key": key, **run.preview_cache[cache_key]}
 
 
 def _source(run: Run, key: str) -> Dict[str, Any]:
@@ -376,7 +444,8 @@ def _reference_set(run: Run, keys: List[str]) -> Tuple[List[Reference], List[str
             "levels": f"The references annotate different levels ({detail}); use references annotated the same way.",
             "configs": f"The references use different alias configs ({detail}).",
         }.get(kind)
-        if text and not (kind == "configs" and any("same virus" in p for p in problems)):
+        # a reference of another virus explains the other mismatches too
+        if text and not (kind in ("configs", "levels") and any("same virus" in p for p in problems)):
             problems.append(text)
     return references, problems
 
@@ -448,8 +517,11 @@ def setup_view(run: Run) -> Dict[str, Any]:
     saved = list_references()
     virus = ((run.query or {}).get("virus") or {}).get("name")
     suggestion = suggest_reference(virus, saved)
+    sync_refs(run)
     view: Dict[str, Any] = {
         "mode": run.mode,
+        "refs": [_reference_meta(run, k) for k in run.ref_keys],
+        "ref_suggested": run.ref_suggested,
         "query": {k: v for k, v in (run.query or {}).items() if k not in ("lengths", "path")} if run.query else None,
         "uploads": [{"id": u["id"], "name": u["name"], "size": u["size"]} for u in run.uploads.values()],
         "saved": saved,
@@ -513,14 +585,13 @@ def setup_view(run: Run) -> Dict[str, Any]:
 
 
 def update_setup(run: Run, body: Dict[str, Any]) -> None:
-    if "mode" in body and body["mode"] in ("one", "several"):
-        run.mode = body["mode"]
-    if "ref_key" in body:
-        run.ref_key = body["ref_key"] or None
+    if "ref_key" in body:   # one reference (older clients)
+        run.ref_keys, run.ref_suggested = ([body["ref_key"]] if body["ref_key"] else []), False
     if "ref_keys" in body:
-        run.ref_keys = list(dict.fromkeys(body["ref_keys"] or []))[:MAX_REFERENCES]
+        run.ref_keys, run.ref_suggested = list(body["ref_keys"] or []), False
     if "main" in body and body["main"] in run.ref_keys:
         run.ref_keys.sort(key=lambda key: key != body["main"])
+    sync_refs(run)
     if "options" in body:
         for key, value in (body["options"] or {}).items():
             if key in DEFAULT_OPTIONS:
@@ -556,6 +627,7 @@ def continue_setup(run: Run) -> str:
     """Load the files and decide the next step. Returns the new stage."""
     if run.query is None:
         raise StepError("Add a query file first.")
+    sync_refs(run)
     if run.mode == "several":
         previewed, problems = _reference_set(run, run.ref_keys)
         if problems or len(previewed) < 2:

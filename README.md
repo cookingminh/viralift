@@ -50,7 +50,7 @@ The app has three parts, **Run pipeline**, **Data crawler** and **Alias manager*
 
 ### 1 · Setup
 
-Drop your query GenBank file. ViraLift recognises the virus and suggests its saved reference. The reference map shows what every record will be searched for. Turn on **Several** to process records against 2–4 references when the query spans lineages that one reference does not represent ([how this works](docs/MULTI_REFERENCE.md)).
+Drop your query GenBank file. ViraLift recognises the virus and suggests its saved reference. The reference map shows what every record will be searched for. Add more references (drop files, or pick from **Saved references**) when the query spans lineages that one reference does not represent: with 2–4, each record uses its closest one ([how this works](docs/MULTI_REFERENCE.md)).
 
 ![Setup: query file, reference and the genes it will look for](docs/screenshots/setup.png)
 

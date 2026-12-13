@@ -5,8 +5,8 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
   setup: {
     title: "Setup",
     body: [
-      "Query: one or more GenBank records, annotated or not. Reference: one well-annotated GenBank record with CDS or mat_peptide features.",
-      "Several references: each record uses the closest one. Useful when the query spans several lineages.",
+      "Query: one or more GenBank records, annotated or not. Reference: a well-annotated GenBank record with CDS or mat_peptide features, dropped in or picked from Saved references.",
+      "Add up to 4 references when the query spans several lineages: each record uses the closest one. The main reference (A) leads names and coordinates.",
       "Each record's genes are taken from its annotation or found with tblastn. Unknown names are reviewed in the next step.",
     ],
   },

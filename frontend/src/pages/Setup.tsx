@@ -1,5 +1,5 @@
-// Step 1 · Setup (C01 no files yet · C02 one reference · C03 several references)
-import { useEffect, useState } from "react";
+// Step 1 · Setup: a query file and one to four references (several when more than one)
+import { useEffect, useRef, useState } from "react";
 import { api, bytes, fmt, pct } from "../api";
 import { useChrome } from "../App";
 import { MultiRefMap, RefMap } from "../maps";
@@ -7,6 +7,7 @@ import { Banner, Dot, Drop, Seg, Slider, Spinner, Toggle, useAction } from "../u
 import type { RunState } from "./Run";
 
 type Saved = { id: string; virus_name: string; length: number; genes: number; default?: boolean; description?: string };
+type Ref = { key: string; name: string; file?: string; virus?: string; length?: number; genes?: number; default?: boolean; saved?: boolean; error?: string };
 
 export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: RunState) => void; lost: boolean; go: (p: string) => void }) {
   const [view, setView] = useState<any>(null);
@@ -21,11 +22,6 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
   const put = (body: object) => act("put", async () => setView(await api.put(`/runs/${run.id}/setup`, body)));
   const uploadQuery = (files: File[]) => act("query", async () => setView(await api.upload(`/runs/${run.id}/query`, "file", files)));
   const uploadRefs = (files: File[]) => act("refs", async () => setView(await api.upload(`/runs/${run.id}/references`, "files", files)));
-  const forget = (id: string) =>
-    act("forget", async () => {
-      await api.del(`/references/${encodeURIComponent(id)}`);
-      setView(await api.put(`/runs/${run.id}/setup`, { ref_key: null }));
-    }, `${id} removed from saved references.`);
   const proceed = () =>
     act("continue", async () => {
       const s = await api.post<RunState>(`/runs/${run.id}/continue`);
@@ -42,24 +38,18 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
     );
   }
 
-  const several = view.mode === "several";
+  const refs: Ref[] = view.refs ?? [];
+  const several = refs.length > 1;
   const query = view.query;
   const preview = view.preview;
   const multi = view.multi;
   const saved: Saved[] = view.saved;
-  const savedLabel = (e: Saved) => `${e.virus_name || "Unknown virus"} · ${e.id} · ${fmt(e.length)} bp · ${e.genes} genes${e.default ? " · default" : ""}`;
-  const refChoice = view.ref_key?.startsWith("saved:") ? view.ref_key : view.ref_key ? "upload" : "";
-  const uploadedRef = view.ref_key?.startsWith("upload:") ? view.uploads.find((u: any) => `upload:${u.id}` === view.ref_key) : null;
+  const setRefs = (keys: string[]) => put({ ref_keys: keys });
 
   const hint = (() => {
-    if (several) {
-      if (view.problems.length) return "Fix the reference problems above to continue.";
-      const need = Math.max(0, 2 - (view.ref_keys?.length ?? 0));
-      if (need) return `Add ${need} more reference${need > 1 ? "s" : ""}${query ? "" : " and a query file"} to continue.`;
-      return query ? "" : "Add a query file to continue.";
-    }
-    if (!query && !view.ref_key) return "Add a reference and a query file to continue.";
-    if (!view.ref_key) return "Add a reference to continue.";
+    if (!query && !refs.length) return "Add a query file and a reference to continue.";
+    if (!refs.length) return "Add a reference to continue.";
+    if (view.problems.length || refs.some((r) => r.error)) return "Fix the reference problems above to continue.";
     if (!query) return "Add a query file to continue.";
     return "";
   })();
@@ -114,89 +104,13 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
           )}
         </section>
 
-        <section className="sec">
-          <div className="sec-head">
-            <h2 className="h2">{several ? "References" : "Reference"}</h2>
-            <Seg
-              label="How many references"
-              value={view.mode}
-              onChange={(mode) => put({ mode })}
-              options={[
-                { value: "one", label: "One" },
-                { value: "several", label: "Several" },
-              ]}
-            />
-          </div>
-          {!several ? (
-            <>
-              {!view.ref_key && <Drop title="Drop a GenBank file here, or browse" hint=".gb / .gbk · one well-annotated record" onFiles={uploadRefs} busy={busy === "refs"} />}
-              {saved.length > 0 && (
-                <div className="fld">
-                  <label htmlFor="ref">{view.ref_key ? "Reference" : "Or pick a saved reference"}</label>
-                  <select
-                    id="ref"
-                    className="inp"
-                    value={refChoice}
-                    onChange={(e) => (e.target.value === "upload" || e.target.value === "" ? put({ ref_key: null }) : put({ ref_key: e.target.value }))}
-                  >
-                    <option value="">Upload a new reference…</option>
-                    {uploadedRef && <option value="upload">Uploaded · {uploadedRef.name}</option>}
-                    {(() => {
-                      // The query's virus first; other viruses' references stay
-                      // reachable under their own heading.
-                      const virus = query?.virus?.name;
-                      const same = saved.filter((e) => !virus || e.virus_name === virus);
-                      const other = saved.filter((e) => virus && e.virus_name !== virus);
-                      const opt = (e: Saved) => (
-                        <option key={e.id} value={`saved:${e.id}`}>
-                          {savedLabel(e)}
-                        </option>
-                      );
-                      return other.length ? (
-                        <>
-                          <optgroup label={virus ?? "Saved"}>{same.map(opt)}</optgroup>
-                          <optgroup label="Other viruses">{other.map(opt)}</optgroup>
-                        </>
-                      ) : (
-                        same.map(opt)
-                      );
-                    })()}
-                  </select>
-                </div>
-              )}
-              {view.ref_key?.startsWith("saved:") && (
-                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  {preview?.entry?.default && <span className="pill f">default</span>}
-                  {view.suggested && view.ref_key === `saved:${view.suggested}` && query?.virus && !preview?.entry?.default && (
-                    <span className="s">Most recent {query.virus.name} reference</span>
-                  )}
-                  <button className="btn g" onClick={() => forget(view.ref_key.slice(6))}>
-                    Forget
-                  </button>
-                </div>
-              )}
-              {uploadedRef && (
-                <div className="file">
-                  <div style={{ flex: "1 1 200px" }}>
-                    <div style={{ fontWeight: 600 }}>{uploadedRef.name}</div>
-                    <div className="s">Uploaded · saved after the run</div>
-                  </div>
-                  <button className="btn g" onClick={() => put({ ref_key: null })}>
-                    Use a different file
-                  </button>
-                </div>
-              )}
-            </>
-          ) : (
-            <MultiPicker view={view} saved={saved} put={put} upload={uploadRefs} busy={busy === "refs"} />
-          )}
-        </section>
+        <RefPicker view={view} refs={refs} saved={saved} setRefs={setRefs} put={put} upload={uploadRefs} busy={busy === "refs"} go={go} />
       </div>
 
       {!several && preview && <ReferencePreview preview={preview} put={put} />}
       {several && multi && <MultiPreview view={view} />}
 
-      {Boolean(query || view.ref_key || view.ref_keys?.length) && <RunOptions options={view.options} put={put} />}
+      {Boolean(query || refs.length) && <RunOptions options={view.options} put={put} />}
 
       <div className="foot">
         <button className="btn a" disabled={!view.ready || busy === "continue"} onClick={proceed}>
@@ -207,7 +121,7 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
             Ready ·{" "}
             {several ? (
               <>
-                {view.ref_keys.length} references (<b>{multi?.cards?.[0]?.label}</b> main) → <b>{query?.name}</b>
+                {refs.length} references, <b>{multi?.cards?.[0]?.label}</b> main → <b>{query?.name}</b>
               </>
             ) : (
               <>
@@ -218,7 +132,7 @@ export function Setup({ run, onState, lost, go }: { run: RunState; onState: (s: 
         ) : (
           <span className="s">{hint}</span>
         )}
-        {several && view.ready && <span className="s" style={{ marginLeft: "auto" }}>Records without annotation are lifted against every reference: about {view.ref_keys.length}× the time.</span>}
+        {several && view.ready && <span className="s" style={{ marginLeft: "auto" }}>Lifting runs against every reference: about {refs.length}× the time.</span>}
       </div>
     </main>
   );
@@ -232,8 +146,8 @@ function ReferencePreview({ preview, put }: { preview: any; put: (b: object) => 
           <b>We could not load this reference.</b> {preview.error}
         </Banner>
         <div>
-          <button className="btn" onClick={() => put({ ref_key: null })}>
-            Choose another file
+          <button className="btn" onClick={() => put({ ref_keys: [] })}>
+            Choose another reference
           </button>
         </div>
       </section>
@@ -277,64 +191,136 @@ function ReferencePreview({ preview, put }: { preview: any; put: (b: object) => 
   );
 }
 
-function MultiPicker({ view, saved, put, upload, busy }: { view: any; saved: Saved[]; put: (b: object) => void; upload: (f: File[]) => void; busy: boolean }) {
-  const keys: string[] = view.ref_keys ?? [];
-  const nameOf = (key: string) => {
-    if (key.startsWith("saved:")) return key.slice(6);
-    return view.uploads.find((u: any) => `upload:${u.id}` === key)?.name ?? key;
-  };
-  const toggle = (key: string) => put({ ref_keys: keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key] });
-  const letters = "ABCD";
-  const uploads = view.uploads.map((u: any) => `upload:${u.id}`);
-  // Only references of the query's virus are offered (plus any already picked):
-  // the references of one run must be the same virus.
+const LETTERS = "ABCD";
+
+function RefPicker(props: { view: any; refs: Ref[]; saved: Saved[]; setRefs: (k: string[]) => void; put: (b: object) => void; upload: (f: File[]) => void; busy: boolean; go: (p: string) => void }) {
+  const { view, refs, saved, setRefs, upload, busy } = props;
+  const keys = refs.map((r) => r.key);
+  const max: number = view.max_references;
+  const several = refs.length > 1;
+  const remove = (key: string) => setRefs(keys.filter((k) => k !== key));
   const virus = view.query?.virus?.name;
-  const offered = saved.filter((s) => !virus || s.virus_name === virus || keys.includes(`saved:${s.id}`));
-  const pool = Array.from(new Set([...offered.map((s) => `saved:${s.id}`), ...uploads]));
   return (
-    <>
-      <p className="p">
-        Each record uses the closest reference. Useful when the query spans several lineages.
-      </p>
-      <div className="fld">
-        <label>Saved references · 2 to {view.max_references}</label>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, borderBottom: "2px solid var(--ink)", padding: "8px 0" }}>
-          {pool.length === 0 && <span className="s">No saved references yet: upload GenBank files.</span>}
-          {pool.map((key) => {
-            const i = keys.indexOf(key);
-            const entry = saved.find((s) => `saved:${s.id}` === key);
-            return (
-              <button key={key} className={`pill${i === 0 ? " f" : i > 0 ? "" : " g"}`} onClick={() => toggle(key)} title={entry ? `${entry.virus_name} · ${fmt(entry.length)} bp` : "uploaded"}>
-                {i >= 0 ? `${letters[i]} · ` : "+ "}
-                {nameOf(key)}
-              </button>
-            );
-          })}
-        </div>
+    <section className="sec">
+      <div className="sec-head">
+        <h2 className="h2">{several ? "References" : "Reference"}</h2>
+        <LibraryMenu saved={saved} uploads={view.uploads} keys={keys} max={max} virus={virus} onChange={setRefs} go={props.go} />
       </div>
-      <div className="row" style={{ gap: 24, alignItems: "flex-end" }}>
-        {keys.length >= 2 && (
-          <div className="fld" style={{ flex: "1 1 240px" }}>
-            <label htmlFor="main">Main reference (A)</label>
-            <select id="main" className="inp" value={keys[0]} onChange={(e) => put({ main: e.target.value })}>
-              {keys.map((k) => (
-                <option key={k} value={k}>
-                  {nameOf(k)}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <label className="btn" style={{ cursor: "pointer" }}>
-          {busy ? <Spinner /> : null} Or upload GenBank files
-          <input type="file" hidden multiple accept=".gb,.gbk,.genbank,.gbff" onChange={(e) => e.target.files && upload(Array.from(e.target.files))} />
-        </label>
-      </div>
-      {view.query?.virus && keys.some((k) => k.startsWith("saved:")) && <p className="s">Saved {view.query.virus.name} references selected; the default is main.</p>}
+      {refs.length > 0 && (
+        <ol className="refs" aria-label="References">
+          {refs.map((r, i) => (
+            <li key={r.key} className={`ref-row${r.error ? " e" : ""}`}>
+              {several && <span className="ref-letter">{LETTERS[i]}</span>}
+              <div className="ref-main">
+                <div className="ref-name">
+                  <b className="clip">{r.name}</b>
+                  {several && i === 0 && <span className="pill f">Main</span>}
+                  {i > 0 && !r.error && r.virus && refs[0].virus && r.virus !== refs[0].virus && <span className="pill o">Other virus</span>}
+                  {r.default && <span className="pill g">Default</span>}
+                </div>
+                <div className="s clip">
+                  {r.error
+                    ? r.error
+                    : [r.virus || "Unknown virus", r.length ? `${fmt(r.length)} bp` : null, r.genes != null ? `${r.genes} genes` : null, view.ref_suggested ? `suggested for ${virus}` : r.saved ? "saved" : "uploaded"]
+                        .filter(Boolean)
+                        .join(" · ")}
+                </div>
+              </div>
+              <div className="ref-acts">
+                {several && i > 0 && !r.error && (
+                  <button className="btn g sm" onClick={() => props.put({ main: r.key })}>
+                    Make main
+                  </button>
+                )}
+                <button className="x" aria-label={`Remove ${r.name}`} title="Remove" onClick={() => remove(r.key)}>
+                  ×
+                </button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {refs.length === 0 ? (
+        <Drop title="Drop GenBank files here, or browse" hint={`.gb / .gbk · one annotated genome per reference · up to ${max}`} multiple onFiles={upload} busy={busy} />
+      ) : refs.length < max ? (
+        <Drop compact title={several ? "Add another reference" : "Add references to compare lineages"} hint="Drop files or browse" multiple onFiles={upload} busy={busy} />
+      ) : (
+        <p className="s">{max} references: the most a run can use.</p>
+      )}
+      {several && <p className="s">Each record uses its closest reference. Make main the one whose names and coordinates lead.</p>}
       {view.problems.map((p: string) => (
         <Banner key={p}>{p}</Banner>
       ))}
-    </>
+    </section>
+  );
+}
+
+function LibraryMenu(props: { saved: Saved[]; uploads: { id: string; name: string }[]; keys: string[]; max: number; virus?: string; onChange: (k: string[]) => void; go: (p: string) => void }) {
+  const { saved, keys, max, virus } = props;
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const extraUploads = props.uploads.filter((u) => !keys.includes(`upload:${u.id}`));
+  if (!saved.length && !extraUploads.length) return null;
+  const needle = q.trim().toLowerCase();
+  const match = (e: Saved) => !needle || `${e.id} ${e.virus_name} ${e.description ?? ""}`.toLowerCase().includes(needle);
+  const same = saved.filter((e) => match(e) && (!virus || e.virus_name === virus));
+  const other = saved.filter((e) => match(e) && virus && e.virus_name !== virus);
+  const full = keys.length >= max;
+  const toggle = (key: string) => props.onChange(keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]);
+  const item = (key: string, title: string, meta: string, tag?: string) => {
+    const on = keys.includes(key);
+    return (
+      <button key={key} role="menuitemcheckbox" aria-checked={on} className={`lib-item${on ? " on" : ""}`} disabled={!on && full} onClick={() => toggle(key)}>
+        <span className="box" aria-hidden="true">{on ? "✓" : ""}</span>
+        <span className="lib-text">
+          <span className="lib-title">
+            {title}
+            {tag && <span className="pill g">{tag}</span>}
+          </span>
+          <span className="s">{meta}</span>
+        </span>
+      </button>
+    );
+  };
+  const row = (e: Saved) => item(`saved:${e.id}`, e.id, `${e.virus_name || "Unknown virus"} · ${fmt(e.length)} bp · ${e.genes} genes`, e.default ? "Default" : undefined);
+  return (
+    <div className="lib" ref={box}>
+      <button className="linkbtn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Saved references ▾
+      </button>
+      {open && (
+        <div className="lib-menu" role="menu">
+          {saved.length > 6 && <input className="inp" placeholder="Search saved references" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />}
+          <div className="lib-list">
+            {same.length > 0 && virus && <div className="lbl">{virus}</div>}
+            {same.map(row)}
+            {other.length > 0 && <div className="lbl">Other viruses</div>}
+            {other.map(row)}
+            {extraUploads.length > 0 && !needle && <div className="lbl">Uploaded in this run</div>}
+            {!needle && extraUploads.map((u) => item(`upload:${u.id}`, u.name, "not saved yet"))}
+            {needle && !same.length && !other.length && <p className="s">No saved reference matches “{q}”.</p>}
+          </div>
+          <div className="lib-foot">
+            <span className="s">{full ? `${max} selected: the most a run can use.` : `Pick up to ${max}.`}</span>
+            <a href="#/aliases" className="s" onClick={(e) => (e.preventDefault(), props.go("aliases"))}>
+              Manage →
+            </a>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

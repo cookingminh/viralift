@@ -92,12 +92,13 @@ export function Drop(props: {
   onFiles: (files: File[]) => void;
   busy?: boolean;
   accept?: string;
+  compact?: boolean;
 }) {
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   return (
     <div
-      className={`drop${over ? " on" : ""}`}
+      className={`drop${props.compact ? " compact" : ""}${over ? " on" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);
@@ -124,7 +125,7 @@ export function Drop(props: {
           if (files.length) props.onFiles(files);
         }}
       />
-      <button className="btn" style={{ marginTop: 6 }} onClick={() => input.current?.click()} disabled={props.busy}>
+      <button className={`btn${props.compact ? " g sm" : ""}`} style={props.compact ? undefined : { marginTop: 6 }} onClick={() => input.current?.click()} disabled={props.busy}>
         {props.busy ? <span className="spin" /> : null} Browse files
       </button>
     </div>
