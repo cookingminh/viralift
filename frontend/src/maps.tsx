@@ -208,7 +208,7 @@ export type MapFeature = {
 };
 
 const TONE: Record<string, [string, string]> = {
-  d: [C.ink, "#fff"],
+  d: [C.ink, C.paper],   // ink fill: paper text reads in light and dark
   t: [C.lift, "#fff"],
   r: [C.paper, C.ink],
   l: [C.org, "#fff"],
@@ -463,7 +463,7 @@ export function RecordMap(props: {
             if (f.mark === "r") {
               // Adjusted: the method's fill, outlined (paper dashes on an annotated one).
               fill = f.method === "direct" ? C.ink : C.lift;
-              lab = "#fff";
+              lab = f.method === "direct" ? C.paper : "#fff";
               stroke = f.method === "direct" ? C.paper : C.ink;
               sw = 1.5;
               dash = f.method === "direct" ? "3 2" : undefined;
