@@ -53,7 +53,7 @@ export function Results({
   const [sel, setSel] = useState<{ record: string | null; gene: string | null }>({ record: initial?.record ?? null, gene: initial?.gene ?? null });
   const [flagIndex, setFlagIndex] = useState(-1);
   const [showErrors, setShowErrors] = useState(false);
-  const [showRefs, setShowRefs] = useState(true);
+  const [showRefs, setShowRefs] = useState(false);
   const { busy, run: act } = useAction();
   const toast = useToast();
   const chrome = useChrome();
