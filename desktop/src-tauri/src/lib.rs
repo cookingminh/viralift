@@ -27,6 +27,49 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
 /// The backend process, kept so it can be stopped on exit and before an update.
 struct Backend(Mutex<Option<Child>>);
 
+/// The bundled splash page: shown again while an update downloads and installs.
+struct Splash(Url);
+
+/// Written before an update installs; on the next launch the UI opens with
+/// ?updated=X.Y.Z (and says so) when the running version matches it.
+fn update_marker(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_data_dir().ok()?.join("updated-to"))
+}
+
+/// The update's release notes as plain text: the bullets under "What's new",
+/// without Markdown. Nothing when there is no such section.
+fn plain_notes(body: &str) -> String {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in body.lines() {
+        let text = line.trim();
+        let heading = text.trim_start_matches('#').trim().trim_end_matches(':').to_lowercase();
+        if text.starts_with('#') || heading == "what's new" || heading == "what\u{2019}s new" {
+            inside = heading == "what's new" || heading == "what\u{2019}s new";
+            continue;
+        }
+        if !inside || text.is_empty() {
+            continue;
+        }
+        let clean = text.replace("**", "").replace('`', "");
+        out.push(match clean.strip_prefix("- ").or_else(|| clean.strip_prefix("• ")) {
+            Some(rest) => format!("• {rest}"),
+            None => clean,
+        });
+    }
+    if out.is_empty() {
+        String::new()
+    } else {
+        format!("What's new\n{}", out.join("\n"))
+    }
+}
+
+fn show_update_progress(app: &AppHandle, payload: serde_json::Value) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval(&format!("window.viraliftUpdate && window.viraliftUpdate({payload})"));
+    }
+}
+
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
         .and_then(|listener| listener.local_addr())
@@ -208,7 +251,7 @@ fn check_for_update(app: AppHandle, manual: bool) {
                 return;
             }
         };
-        let notes = update.body.clone().unwrap_or_default();
+        let notes = plain_notes(&update.body.clone().unwrap_or_default());
         let message = format!(
             "ViraLift {} is available (you have {}).{}\n\nInstall it now? ViraLift restarts when it is done. Your alias configs and references are kept.",
             update.version,
@@ -226,11 +269,49 @@ fn check_for_update(app: AppHandle, manual: bool) {
                     return;
                 }
                 tauri::async_runtime::spawn(async move {
+                    let version = update.version.clone();
+                    // Show the splash page with a progress bar while it downloads.
+                    if let (Some(window), Some(splash)) = (handle.get_webview_window("main"), handle.try_state::<Splash>()) {
+                        let mut url = splash.0.clone();
+                        url.set_query(Some(&format!("update={version}")));
+                        let _ = window.navigate(url);
+                    }
                     // The engine's files are replaced: stop it first.
                     stop_backend(&handle);
-                    match update.download_and_install(|_, _| {}, || {}).await {
+                    let marker = update_marker(&handle);
+                    let (progress, done) = (handle.clone(), handle.clone());
+                    let (v1, v2) = (version.clone(), version.clone());
+                    let mut received: u64 = 0;
+                    let mut shown: i64 = -1;
+                    let result = update
+                        .download_and_install(
+                            move |chunk, total| {
+                                received += chunk as u64;
+                                if let Some(total) = total.filter(|t| *t > 0) {
+                                    let percent = (received.min(total) * 100 / total) as i64;
+                                    if percent != shown {
+                                        shown = percent;
+                                        show_update_progress(&progress, serde_json::json!({ "stage": "download", "percent": percent, "version": v1 }));
+                                    }
+                                }
+                            },
+                            move || {
+                                if let Some(path) = update_marker(&done) {
+                                    if let Some(dir) = path.parent() {
+                                        let _ = fs::create_dir_all(dir);
+                                    }
+                                    let _ = fs::write(path, &v2);
+                                }
+                                show_update_progress(&done, serde_json::json!({ "stage": "install", "version": v2 }));
+                            },
+                        )
+                        .await;
+                    match result {
                         Ok(()) => handle.restart(),
                         Err(error) => {
+                            if let Some(path) = marker {
+                                let _ = fs::remove_file(path);
+                            }
                             handle
                                 .dialog()
                                 .message(format!("The update could not be installed: {error}\n\nViraLift will restart on the current version."))
@@ -295,6 +376,9 @@ pub fn run() {
                     true
                 })
                 .build()?;
+            if let Ok(url) = window.url() {
+                app.manage(Splash(url));
+            }
 
             let log_dir = handle.path().app_log_dir().unwrap_or_else(|_| std::env::temp_dir());
             let _ = fs::create_dir_all(&log_dir);
@@ -327,7 +411,16 @@ pub fn run() {
                 let state = handle.try_state::<Backend>();
                 match wait_until_up(port, state.as_ref().map(|s| &s.0)) {
                     Ok(()) => {
-                        if let Ok(parsed) = Url::parse(&url) {
+                        if let Ok(mut parsed) = Url::parse(&url) {
+                            // Just updated: the UI says so.
+                            if let Some(marker) = update_marker(&handle) {
+                                if let Ok(version) = fs::read_to_string(&marker) {
+                                    let _ = fs::remove_file(&marker);
+                                    if version.trim() == handle.package_info().version.to_string() {
+                                        parsed.set_query(Some(&format!("updated={}", version.trim())));
+                                    }
+                                }
+                            }
                             let _ = window.navigate(parsed);
                         }
                         check_for_update(handle.clone(), false);
@@ -348,4 +441,17 @@ pub fn run() {
             stop_backend(handle);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain_notes;
+
+    #[test]
+    fn notes_keep_only_whats_new_as_plain_text() {
+        let body = "### What's new\n\n- **Setup** in `three` columns\n- Faster\n\n### Download\n\n| a | b |\n";
+        assert_eq!(plain_notes(body), "What's new\n• Setup in three columns\n• Faster");
+        assert_eq!(plain_notes("What's new\n• One"), "What's new\n• One");
+        assert_eq!(plain_notes("### Download\n\n| a |"), "");
+    }
 }

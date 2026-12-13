@@ -1,0 +1,2 @@
+- Updating shows its progress, and the app says when it has been updated
+- The update prompt shows a short list of what's new

@@ -32,7 +32,10 @@ desktop/
 
 ## Release
 
-1. Set the same version in `pyproject.toml` and `frontend/package.json`.
+1. Set the same version in `pyproject.toml` and `frontend/package.json`, and
+   list the changes in `WHATS_NEW.md` (one `- ` line each). The release page
+   shows them above `release-template.md`; the update prompt in the app shows
+   the same list as plain text.
 2. Merge, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. `.github/workflows/desktop.yml` builds macOS (Apple silicon and Intel) and
    Windows, smoke-tests the frozen engine, and publishes the GitHub release

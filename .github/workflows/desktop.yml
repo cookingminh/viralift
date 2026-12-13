@@ -9,8 +9,9 @@
 #                         try before merging
 #
 # Releasing: set the version in pyproject.toml AND frontend/package.json to
-# X.Y.Z, merge, then `git tag vX.Y.Z && git push origin vX.Y.Z` (the Docker
-# workflow in ci.yml publishes the image from the same tag).
+# X.Y.Z, list the changes in desktop/WHATS_NEW.md, merge, then
+# `git tag vX.Y.Z && git push origin vX.Y.Z` (the Docker workflow in ci.yml
+# publishes the image from the same tag).
 #
 # Secrets (Settings → Secrets and variables → Actions):
 #   TAURI_SIGNING_PRIVATE_KEY           contents of the updater private key
@@ -148,6 +149,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # desktop/WHATS_NEW.md above desktop/release-template.md
+      - name: Release notes
+        id: notes
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: python desktop/scripts/release_notes.py body >> "$GITHUB_OUTPUT"
+
       - name: Build installers and publish the release
         if: github.event_name != 'pull_request'
         uses: tauri-apps/tauri-action@v0
@@ -159,30 +167,37 @@ jobs:
           projectPath: desktop
           tagName: v__VERSION__
           releaseName: ViraLift v__VERSION__
-          releaseBody: |
-            ### Download
-
-            | Your computer | File |
-            |---|---|
-            | Windows 10 or 11 | `ViraLift_*_x64-setup.exe` |
-            | Mac with Apple silicon (M1 or later) | `ViraLift_*_aarch64.dmg` |
-            | Mac with Intel | `ViraLift_*_x64.dmg` |
-
-            Not sure which Mac? Apple menu → **About This Mac**: *Chip: Apple M…* is Apple silicon, *Processor: Intel* is Intel.
-            The other files (`.tar.gz`, `.sig`, `latest.json`) are for automatic updates; you don't need them.
-
-            ### Install
-
-            **Windows:** run the installer. If SmartScreen shows *Windows protected your PC*, click **More info → Run anyway**.
-            **macOS:** open the `.dmg` and drag **ViraLift** to **Applications**. On first launch, go to **System Settings → Privacy & Security** and click **Open Anyway**.
-
-            These prompts appear only once: the app is not code-signed.
-
-            ### Updates
-
-            ViraLift checks for new versions at launch (or **Settings → Check for updates**) and installs them when you agree. Your alias configs, references and settings are kept.
-
-            Questions or problems: **Feedback** button in the app.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: ${{ github.event_name == 'workflow_dispatch' }}
           prerelease: false
           args: ${{ matrix.args }}
+
+  # Installed apps show latest.json's notes in a native dialog that cannot
+  # render Markdown: swap the release page's notes for the plain What's new.
+  # The new file is uploaded under a temporary name first, so the release is
+  # never without a latest.json.
+  updater-notes:
+    name: Plain notes for the updater
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rewrite latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c "import json; print(json.load(open('frontend/package.json'))['version'])")
+          release=$(gh api "repos/$REPO/releases?per_page=30" --jq ".[] | select(.tag_name == \"v$version\") | .id")
+          asset=$(gh api "repos/$REPO/releases/$release/assets" --jq '.[] | select(.name == "latest.json") | .id')
+          gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset" > latest.json
+          python3 desktop/scripts/release_notes.py latest latest.json
+          new=$(curl -sSf -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" \
+            --data-binary @latest.json \
+            "https://uploads.github.com/repos/$REPO/releases/$release/assets?name=latest.new.json" \
+            | python3 -c "import json, sys; print(json.load(sys.stdin)['id'])")
+          gh api -X DELETE "repos/$REPO/releases/assets/$asset"
+          gh api -X PATCH "repos/$REPO/releases/assets/$new" -f name=latest.json --jq .name

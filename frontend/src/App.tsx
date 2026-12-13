@@ -6,6 +6,7 @@ import { Crawler } from "./pages/Crawler";
 import { RunFlow } from "./pages/Run";
 import { Settings } from "./pages/Settings";
 import { FeedbackHost, openFeedback } from "./Feedback";
+import { useToast } from "./ui";
 
 // ── tiny hash router ─────────────────────────────────────────────────────
 
@@ -89,6 +90,14 @@ export default function App() {
   useEffect(() => {
     api.get<AppInfo>("/app").then(setInfo).catch(() => setInfo(null));
   }, []);
+  // The desktop app opens the UI with ?updated=X.Y.Z after installing an update.
+  const toast = useToast();
+  useEffect(() => {
+    const updated = new URLSearchParams(window.location.search).get("updated");
+    if (!updated) return;
+    toast(`✓ Updated to ViraLift ${updated}`);
+    window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+  }, [toast]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
