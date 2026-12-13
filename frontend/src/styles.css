@@ -526,3 +526,7 @@ g:hover > .gs:not(.on):not(.unknown) { fill: var(--mute); }
 .map-scroll .thumb:active { cursor: grabbing; background: color-mix(in srgb, var(--ink) 30%, transparent); }
 .place-cmp td.diff { color: var(--signal-text); font-weight: 600; }
 .place-cmp th .pill { margin-left: 6px; padding: 0 6px; font-size: 11px; vertical-align: 1px; }
+.qbtn.sm { width: 20px; height: 20px; border-width: 1.5px; font-size: 11.5px; line-height: 1; padding: 0; }
+.help-box { display: flex; flex-direction: column; gap: 14px; }
+.help-box b { font-size: 13.5px; }
+.help-box p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-3); }

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fmt, pct } from "../api";
 import { RecordMap, SpanTrack, zoomControls, type View } from "../maps";
 import { STATUS_HELP, statusLabel } from "../status";
-import { Banner, Fold, Meter, Seg, Spinner, StatusTag, useAction, useToast } from "../ui";
+import { Banner, Dialog, Fold, Meter, Seg, Spinner, StatusTag, useAction, useToast } from "../ui";
 import { Loading } from "./Names";
 import type { RunState } from "./Run";
 
@@ -529,54 +529,136 @@ function CheckPanel({ d, busy, action }: { d: any; rec: any; busy: string | null
 }
 
 function WhyReference({ choice, recordId }: { choice: any; recordId: string }) {
+  const [help, setHelp] = useState(false);
   const leaning = choice.affinities.filter((a: any) => a.leans);
+  const used = choice.fits.find((f: any) => f.ref === choice.chosen);
+  const best = [...choice.fits].sort((x: any, y: any) => y.fit - x.fit)[0];
+  const others = choice.fits.filter((f: any) => f.ref !== choice.chosen);
+  const margin = choice.margin ?? 2;
+  const pts = (v: number) => (Math.round(v * 10) / 10).toFixed(1);
+  const headline =
+    !used || !best
+      ? null
+      : best.ref === used.ref
+        ? `${used.ref} fits best: ${pts(used.fit)}${others.length ? ` vs ${others.map((f: any) => `${pts(f.fit)} for ${f.ref}`).join(", ")}` : ""}.`
+        : `${best.ref} fits ${pts(best.fit)}, ${used.ref} ${pts(used.fit)}: within ${fmt(margin)} points, so the main reference ${used.ref} is kept.`;
+  const idLine = (a: any) =>
+    Object.entries(a.identities ?? {})
+      .map(([ref, v]) => `${ref} ${v}%`)
+      .join(" · ");
   return (
     <section className="sec">
-      <div className="kick">{recordId} · why this reference</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div className="kick">{recordId} · why this reference</div>
+        <button className="qbtn sm" aria-label="How the reference is chosen" aria-haspopup="dialog" onClick={() => setHelp(true)}>
+          ?
+        </button>
+      </div>
+      {help && <ChoiceHelp choice={choice} onClose={() => setHelp(false)} />}
       <div className="row" style={{ gap: "24px 48px" }}>
-        <div style={{ flex: "1 1 360px" }}>
+        <div className="col" style={{ flex: "1 1 360px", gap: 10 }}>
+          {headline && <p className="p" style={{ margin: 0 }}>{headline}</p>}
           <table className="mx tl">
             <thead>
               <tr>
-                <th style={{ width: "14%" }}>Ref</th>
-                <th style={{ width: "18%" }}>Fit</th>
-                <th>Basis: {choice.basis}</th>
+                <th style={{ width: "12%" }}>Ref</th>
+                <th style={{ width: "20%" }}>Fit · 0–100</th>
+                <th style={{ width: "22%" }}>Genes</th>
+                <th>Protein identity</th>
               </tr>
             </thead>
             <tbody>
               {choice.fits.map((f: any) => (
                 <tr key={f.ref}>
                   <td className="rf">{f.ref}</td>
-                  <td>{f.ref === choice.chosen ? <b>{fmt(f.fit)}</b> : fmt(f.fit)}</td>
+                  <td>{f.ref === choice.chosen ? <b>{pts(f.fit)}</b> : pts(f.fit)}</td>
+                  <td title="Genes that pass the run's cut-offs, of the genes compared">
+                    {f.passed} of {f.expected}
+                  </td>
                   <td>
-                    {f.passed} of {f.expected} genes · {pct(f.identity)} {f.ref === choice.chosen && <span className="pill f">Used</span>}
+                    {pct(f.identity)} {f.ref === choice.chosen && <span className="pill f">Used</span>}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <span className="s">
+            {choice.basis === "annotation" ? "Compared on the record’s own annotated genes." : "Compared on the genes tblastn placed against each reference."} Another reference is used only when it fits at least {fmt(margin)} points better.
+          </span>
         </div>
         <div className="col" style={{ flex: "1 1 320px", gap: 6 }}>
           <span className="h3">Gene by gene</span>
-          <span className="s">which reference each gene looks most like</span>
+          <span className="s">Which reference each gene’s protein is closer to, and by how many identity points.</span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {choice.affinities.length === 0 && <span className="s">Not enough genes placed against two references.</span>}
             {choice.affinities.map((a: any) => (
-              <span key={a.gene} className={`pill${a.closest !== choice.chosen && a.leans ? " o" : a.leans ? "" : " g"}`}>
-                {a.label} · {a.closest} +{a.gap}
+              <span key={a.gene} className={`pill${a.closest !== choice.chosen && a.leans ? " o" : a.leans ? "" : " g"}`} title={`${a.label}: ${idLine(a)}${a.leans ? "" : " · too close to call"}`}>
+                {a.label} · {a.closest} +{pts(a.gap)}
               </span>
             ))}
           </div>
+          {choice.affinities.length > 0 && <span className="s">Outlined: clearly closer · grey: too close to call · orange: closer to a reference this record does not use.</span>}
           {choice.elsewhere.length > 0 ? (
             <p className="p">
-              {choice.elsewhere.join(", ")} look{choice.elsewhere.length > 1 ? "" : "s"} closer to another reference. Not a recombination test.
+              {choice.elsewhere.join(", ")} {choice.elsewhere.length > 1 ? "are" : "is"} clearly closer to another reference. Worth a look; not a recombination test.
             </p>
+          ) : leaning.length > 0 ? (
+            <p className="s">Every gene that clearly leans to one reference leans to {choice.chosen}.</p>
           ) : (
-            leaning.length > 0 && <p className="s">All genes are closest to this record’s reference.</p>
+            choice.affinities.length > 0 && <p className="s">No gene leans clearly to one reference.</p>
           )}
           {choice.added > 0 && <p className="s">{choice.added} gene(s) came from another reference.</p>}
         </div>
       </div>
     </section>
+  );
+}
+
+function ChoiceHelp({ choice, onClose }: { choice: any; onClose: () => void }) {
+  const margin = choice.margin ?? 2;
+  const used = choice.fits.find((f: any) => f.ref === choice.chosen) ?? choice.fits[0];
+  // an example from this record: its gene with the widest gap
+  const ex = [...choice.affinities].sort((x: any, y: any) => y.gap - x.gap)[0];
+  const exNext = ex ? Object.keys(ex.identities ?? {}).find((r) => r !== ex.closest) : null;
+  const example = ex && exNext && ex.gap > 0 ? `“${ex.label} · ${ex.closest} +${ex.gap.toFixed(1)}” = ${ex.label} is ${ex.gap.toFixed(1)} points more identical to ${ex.closest} than to ${exNext}` : null;
+  return (
+    <Dialog title="How the reference is chosen" onClose={onClose} width={560}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h2 className="h2">How the reference is chosen</h2>
+        <button className="btn g" onClick={onClose} aria-label="Close">
+          Close
+        </button>
+      </div>
+    <div className="help-box">
+      <div>
+        <b>Fit · 0–100</b>
+        <p>
+          How much of each reference’s proteins the record carries, weighted by how identical they are: the sum over genes of protein length × coverage × identity, divided by the total protein length.{" "}
+          {choice.basis === "annotation"
+            ? "This record is annotated, so its genes are translated and aligned to each reference’s protein of the same name."
+            : "This record has no usable annotation, so it is lifted with tblastn against every reference."}{" "}
+          A gene a reference lacks counts as zero; one it cuts differently scores lower.
+        </p>
+      </div>
+      <div>
+        <b>Which reference is used</b>
+        <p>
+          The main reference (A) stays unless another fits at least {fmt(margin)} points better. References a point or two apart lift a record the same way, and switching on that noise would only mix their gene-boundary conventions.
+        </p>
+      </div>
+      <div>
+        <b>Genes and protein identity</b>
+        <p>
+          “{used?.passed} of {used?.expected}” counts the genes compared that pass the run’s coverage and identity cut-offs. Protein identity is their average, weighted by length. Replicase proteins over {fmt(choice.long_aa ?? 1500)} aa (ORF1a, ORF1ab) are left out when shorter genes are there: they carry the same signal and take far longer to align.
+        </p>
+      </div>
+      <div>
+        <b>Gene by gene</b>
+        <p>
+          Each gene’s protein identity to every reference; the pill names the closest one and the gap to the next, in identity points{example ? ` (${example})` : ""}. Hover a pill for every value. A gap counts only above {fmt(choice.lean_points ?? 1)} point and {fmt(choice.lean_residues ?? 3)} amino acids, so a short gene needs a wider one. This marks genes worth a look; it does not choose the reference and is not a recombination test.
+        </p>
+      </div>
+    </div>
+    </Dialog>
   );
 }

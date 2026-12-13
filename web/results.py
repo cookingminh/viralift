@@ -17,7 +17,9 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from statistics import median
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from app.src.features.multi_ref import FAR_IDENTITY_PCT, letter, summarize_choices, tag
+from app.src.features.multi_ref import (
+    FAR_IDENTITY_PCT, LONG_PROTEIN_AA, MIN_LEAN_POINTS, MIN_LEAN_RESIDUES, SWITCH_MARGIN, letter, summarize_choices, tag,
+)
 from app.src.io.result_writer import summarize_counts
 from app.src.io.run_logger import log_error
 from app.src.lifting.base import PASS_STATUSES, STATUS_META, LiftedFeature
@@ -627,9 +629,16 @@ def record_view(run: Run, record_id: str) -> Dict[str, Any]:
             "fits": [{"ref": letters.get(f.label), "label": f.label, "fit": round(f.fit * 100, 1), "passed": f.passed,
                       "expected": f.expected, "identity": _pct(f.identity)} for f in choice.fits],
             "affinities": [{"gene": a.name, "label": labels.get(a.name, a.name), "closest": letters.get(a.closest),
-                            "gap": round(a.gap, 1), "leans": a.leans} for a in choice.affinities],
+                            "gap": round(a.gap, 1), "residues": round(a.residues, 1), "leans": a.leans,
+                            "identities": {letters.get(k): round(v, 1) for k, v in a.identities.items()}}
+                           for a in choice.affinities],
             "elsewhere": [a.name for a in choice.elsewhere],
             "added": choice.added,
+            # the rules, for the explanation in the panel
+            "margin": round(SWITCH_MARGIN * 100, 1),
+            "lean_points": MIN_LEAN_POINTS,
+            "lean_residues": MIN_LEAN_RESIDUES,
+            "long_aa": LONG_PROTEIN_AA,
         }
     return view
 
