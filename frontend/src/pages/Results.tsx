@@ -384,16 +384,6 @@ export function Results({
           </select>
           <input className="inp sm" aria-label="Search record ID" placeholder="Search record ID" style={{ flex: "1 1 160px" }} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        {focus && (
-          <div className="pick-bar" role="status">
-            <span>
-              <b>{focusLabel}</b> picked · rows sorted by {sort === "coverage" ? "coverage" : "identity"} of {focusLabel}, lowest first · the button below exports {focusLabel} as FASTA
-            </span>
-            <button className="linkbtn" onClick={() => pickColumn(null)}>
-              Clear
-            </button>
-          </div>
-        )}
         <Matrix
           genes={mapRef ? mapRef.genes : view.genes}
           refId={mapRef ? mapRef.id : view.reference?.id ?? ""}
@@ -464,49 +454,51 @@ function ReferencesUsed({ refs, onOpen, filter, onFilter }: { refs: any; onOpen:
   return (
     <>
       <section className="sec">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <h2 className="h2">References used</h2>
-            <button className="qbtn sm" aria-label="How records and genes are matched to references" aria-haspopup="dialog" onClick={() => setHelp(true)}>
-              ?
-            </button>
-          </div>
-          <a href="#" style={{ fontSize: 14, fontWeight: 600 }} onClick={(e) => (e.preventDefault(), setShowCompare(!showCompare))}>
-            {showCompare ? "Hide" : "How the references differ"}
-          </a>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 24 }}>
-          {cards.map((c: any, i: number) => (
-            <div key={c.letter} className="col" style={{ gap: 6 }}>
-              <div style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
-                <span className="big">{c.letter}</span>
-                <b>{c.label}</b>
-                {i === 0 && <span className="pill f">Main</span>}
-              </div>
-              <div className="bar">
-                <b style={{ width: `${c.share * 100}%` }} />
-              </div>
-              <span className="p">
-                Used by <b>{recs(c.records)}</b> · {Math.round(c.share * 100)}% · median identity <b>{pct(c.median_identity)}</b>
-              </span>
-              {c.closest != null && (
-                <span className="s">
-                  Fits best: {recs(c.closest)}
-                  {c.closest > c.records ? ` (${fmt(c.closest - c.records)} keep ${cards[0].letter}: within ${fmt(refs.margin ?? 2)} points)` : ""}
-                </span>
-              )}
-              {c.records > 0 && (
-                <button className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => onFilter(filter === c.letter ? "all" : c.letter)}>
-                  {filter === c.letter ? "Show every record" : `Show ${c.letter}’s records`}
-                </button>
-              )}
+        <div className={refs.genes?.length > 0 ? "refs-split" : "col"}>
+          <div className="col" style={{ gap: 16 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <h2 className="h2">References used</h2>
+              <button className="qbtn sm" aria-label="How records and genes are matched to references" aria-haspopup="dialog" onClick={() => setHelp(true)}>
+                ?
+              </button>
             </div>
-          ))}
+            <div className="refs-cards">
+              {cards.map((c: any, i: number) => (
+                <div key={c.letter} className="col" style={{ gap: 6 }}>
+                  <div style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
+                    <span className="big">{c.letter}</span>
+                    <b>{c.label}</b>
+                    {i === 0 && <span className="pill f">Main</span>}
+                  </div>
+                  <div className="bar">
+                    <b style={{ width: `${c.share * 100}%` }} />
+                  </div>
+                  <span className="p">
+                    Used by <b>{recs(c.records)}</b> · {Math.round(c.share * 100)}% · median identity <b>{pct(c.median_identity)}</b>
+                  </span>
+                  {c.closest != null && (
+                    <span className="s">
+                      Fits best: {recs(c.closest)}
+                      {c.closest > c.records ? ` (${fmt(c.closest - c.records)} keep ${cards[0].letter}: within ${fmt(refs.margin ?? 2)} points)` : ""}
+                    </span>
+                  )}
+                  {c.records > 0 && (
+                    <button className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => onFilter(filter === c.letter ? "all" : c.letter)}>
+                      {filter === c.letter ? "Show every record" : `Show ${c.letter}’s records`}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <p className="s" style={{ margin: 0 }}>
+              Each record uses the main reference unless another fits at least {fmt(refs.margin ?? 2)} points better.{refs.added > 0 ? ` ${fmt(refs.added)} genes came from another reference.` : ""}
+            </p>
+            <a href="#" style={{ fontSize: 14, fontWeight: 600, alignSelf: "flex-start" }} onClick={(e) => (e.preventDefault(), setShowCompare(!showCompare))}>
+              {showCompare ? "Hide how the references differ" : "How the references differ"}
+            </a>
+          </div>
+          {refs.genes?.length > 0 && <GeneLean genes={refs.genes} cards={cards} total={total} />}
         </div>
-        <p className="s">
-          Each record uses the main reference unless another fits at least {fmt(refs.margin ?? 2)} points better.{refs.added > 0 ? ` ${fmt(refs.added)} genes came from another reference.` : ""}
-        </p>
-        {refs.genes?.length > 0 && <GeneLean genes={refs.genes} cards={cards} total={total} />}
         {help && <RefsHelp margin={refs.margin ?? 2} main={cards[0]?.letter} onClose={() => setHelp(false)} />}
         {showCompare && (
           <>
