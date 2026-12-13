@@ -16,10 +16,12 @@ from web import __version__, core, jobs, library, results
 from web import feedback
 from web import settings as app_settings
 from web.core import StepError
+from web.security import LocalOnly
 
 FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 
 app = FastAPI(title="ViraLift", version=__version__)
+app.add_middleware(LocalOnly)  # Host / Origin checks: web/security.py
 app_settings.apply()  # saved NCBI / LLM settings into the environment
 
 

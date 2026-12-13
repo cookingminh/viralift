@@ -28,6 +28,13 @@ Options: `--port 8765` (a free port is picked when it is taken), `--host 0.0.0.0
 to reach it from other machines on the network, `--data-dir PATH`,
 `--repo-data` (keep the old in-repo layout, see below), `--reload` (development).
 
+The app answers only to the names it is served under, and only its own pages
+may change anything (`web/security.py`): another website open in the same
+browser cannot use it. By default that is this computer (`127.0.0.1`,
+`localhost`). With `--host 0.0.0.0` it answers to any name, as the lab reaches
+it by IP; name the server to limit that:
+`--host 0.0.0.0 --allowed-host lab-server --allowed-host 192.168.1.5`.
+
 ## Your data lives outside the app
 
 `python -m web` keeps everything you change in a per-user folder, so updating

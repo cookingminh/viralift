@@ -27,6 +27,22 @@ def _free_port(host: str, preferred: int) -> int:
         return sock.getsockname()[1]
 
 
+WILDCARD_HOSTS = ("0.0.0.0", "::", "")
+
+
+def _allowed_hosts(host: str, extra) -> list:
+    """Host names the app answers to (web/security.py): this computer, the
+    address it listens on, and --allowed-host. Listening on every address with
+    no --allowed-host answers to any name, as the lab reaches it by IP."""
+    from web.security import ANY, LOOPBACK
+    if host in WILDCARD_HOSTS and not extra:
+        return [ANY]
+    names = list(LOOPBACK)
+    if host not in WILDCARD_HOSTS:
+        names.append(host)
+    return names + list(extra)
+
+
 def _windows_stdin_pipe_handle():
     """The Win32 handle of stdin when it is an anonymous pipe, else None."""
     try:
@@ -79,6 +95,8 @@ def _exit_when_stdin_closes() -> None:
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="python -m web", description="Run the ViraLift web app.")
     parser.add_argument("--host", default="127.0.0.1", help="Address to listen on (default: this computer only).")
+    parser.add_argument("--allowed-host", action="append", default=[], metavar="NAME",
+                        help="Also answer to this host name, e.g. the server's name on the network (repeatable).")
     parser.add_argument("--port", type=int, default=8765, help="Port; a free one is picked if it is taken.")
     parser.add_argument("--data-dir", help="Folder for your alias configs, references, exports and logs.")
     parser.add_argument("--repo-data", action="store_true", help="Keep data in app/config, output/ and logs/ as before.")
@@ -101,11 +119,16 @@ def main(argv=None) -> None:
     paths = importlib.reload(paths)
 
     from web import __version__
+    from web.security import ANY, ENV
+    allowed = _allowed_hosts(args.host, args.allowed_host)
+    os.environ[ENV] = ",".join(allowed)
     added = paths.ensure_data_dir(os.environ.get("VIRALIFT_VERSION") or __version__)
     port = args.port if args.exact_port else _free_port(args.host, args.port)
     url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{port}"
     print(f"ViraLift · {url}", flush=True)
     print(f"Data folder: {paths.DATA_DIR or 'app/config (in the repo)'}" + (f" · seeded {len(added)} file(s)" if added else ""), flush=True)
+    if allowed == [ANY]:
+        print("Answering to any host name: add --allowed-host NAME to limit it to this server's names.", flush=True)
     if args.open:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
 

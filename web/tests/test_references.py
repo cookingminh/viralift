@@ -25,7 +25,7 @@ from app.src.paths import ensure_data_dir
 ensure_data_dir()
 from fastapi.testclient import TestClient
 from web.api import app
-c = TestClient(app)
+c = TestClient(app, base_url="http://127.0.0.1")  # web/security.py answers to this computer only
 query, ref_a, ref_b = sys.argv[1:4]
 out = {}
 def ok(r):

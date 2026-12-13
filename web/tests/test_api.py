@@ -26,7 +26,7 @@ from app.src.paths import ensure_data_dir
 ensure_data_dir()
 from fastapi.testclient import TestClient
 from web.api import app
-c = TestClient(app)
+c = TestClient(app, base_url="http://127.0.0.1")  # web/security.py answers to this computer only
 out = {}
 def ok(r):
     assert r.status_code < 300, (r.status_code, r.text[:400])
@@ -76,6 +76,10 @@ v = ok(c.get("/api/aliases"))
 out["viruses"] = [x["virus"] for x in v]
 d = ok(c.post("/api/aliases/PRRSV/add_canonical", json={"canonical": "TEST_GENE", "names": ["test alias"]}))
 out["added"] = any(x["name"] == "TEST_GENE" for x in d["detail"]["canonicals"])
+# web/security.py is wired in: a rebound name and a change from another site are refused.
+out["foreign_host"] = c.get("/api/app", headers={"host": "evil.example"}).status_code
+out["cross_site"] = c.delete(f"/api/runs/{run}", headers={"origin": "https://evil.example"}).status_code
+out["run_kept"] = c.get(f"/api/runs/{run}").status_code
 print(json.dumps(out))
 '''
 
@@ -97,6 +101,7 @@ def test_full_run(tmp_path):
     assert out["gene_has_protein"] and out["kept"]
     assert out["tsv_lines"] > 20
     assert "PRRSV" in out["viruses"] and out["added"]
+    assert (out["foreign_host"], out["cross_site"], out["run_kept"]) == (400, 403, 200)
     if shutil.which("tblastn"):
         # With BLAST+ every record is placed, and ORF5 exports from each one.
         assert out["numbers"]["failed"] == 0
