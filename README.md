@@ -1,4 +1,9 @@
-# ViraLift
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img alt="ViraLift" src="docs/brand/logo.svg" height="44">
+  </picture>
+</h1>
 
 **Consistent gene names and coordinates for every viral genome in a GenBank set: annotated or not, named the same way or not.**
 

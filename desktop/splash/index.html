@@ -6,12 +6,13 @@
 <meta name="color-scheme" content="light dark">
 <title>ViraLift</title>
 <style>
-  :root { --paper:#fff; --ink:#111; --grey:#6b6b6b; --hair:#ededed; --signal:#e5480b; --error:#b00020; }
-  @media (prefers-color-scheme: dark) { :root { --paper:#0e0e0e; --ink:#f2f2f2; --grey:#a8a8a8; --hair:#262626; --signal:#ff6a2b; --error:#ff5c6c; } }
+  :root { --paper:#fff; --ink:#111; --grey:#6b6b6b; --hair:#ededed; --signal:#e5480b; --error:#b00020; --mk:#9a9a9a; }
+  @media (prefers-color-scheme: dark) { :root { --paper:#0e0e0e; --ink:#f2f2f2; --grey:#a8a8a8; --hair:#262626; --signal:#ff6a2b; --error:#ff5c6c; --mk:#5e5e5e; } }
   html, body { margin:0; height:100%; background:var(--paper); color:var(--ink);
     font:15px/1.5 Inter, -apple-system, "Segoe UI", system-ui, sans-serif; }
   main { height:100%; display:flex; flex-direction:column; justify-content:center; padding:0 12vw; gap:20px; }
-  .kick { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--grey); }
+  .kick { display:flex; align-items:center; gap:10px; font:600 15px ui-monospace, "JetBrains Mono", monospace; color:var(--ink); }
+  .kick .b { fill:var(--ink); } .kick .s { fill:var(--signal); } .kick .g { fill:var(--mk); }
   h1 { margin:0; font-weight:800; font-size:64px; line-height:1; letter-spacing:-.04em; }
   .bar { height:6px; background:var(--hair); position:relative; overflow:hidden; max-width:520px; }
   .bar b { position:absolute; top:0; bottom:0; width:30%; background:var(--ink); animation:go 1.2s ease-in-out infinite; }
@@ -20,12 +21,11 @@
   .err b { color:var(--error); }
   code { font:13px ui-monospace, "JetBrains Mono", monospace; word-break:break-all; }
   .s { font-size:13px; color:var(--grey); }
-  .mark { width:40px; height:6px; background:var(--signal); }
 </style>
 </head>
 <body>
 <main>
-  <div class="kick">ViraLift</div>
+  <div class="kick"><svg width="30" height="24" viewBox="0 0 80 64" aria-hidden="true"><path class="b" d="M0 0h16v8H8v48h8v8H0zM80 0H64v8h8v48h-8v8h16z"/><rect class="g" x="20" y="10" width="40" height="6"/><rect class="s" x="20" y="24" width="40" height="16"/><rect class="g" x="20" y="48" width="40" height="6"/></svg>ViraLift</div>
   <h1>Starting…</h1>
   <div class="bar" id="bar"><b></b></div>
   <p class="s" id="hint">Loading the engine and your alias configs. This takes a few seconds the first time.</p>
@@ -33,7 +33,6 @@
     <p><b>ViraLift could not start.</b> <span id="msg"></span></p>
     <p class="s">Details are in <code id="log"></code>. Quit and open ViraLift again; if it keeps failing, send that file to the ViraLift team.</p>
   </div>
-  <div class="mark" aria-hidden="true"></div>
 </main>
 <script>
   window.viraliftError = function (e) {

@@ -70,6 +70,17 @@ export type AppInfo = { version: string; data_dir: string | null; blast: boolean
 const InfoCtx = createContext<AppInfo | null>(null);
 export const useAppInfo = () => useContext(InfoCtx);
 
+function BrandMark() {
+  return (
+    <svg className="brand-mark" width="25" height="20" viewBox="0 0 80 64" aria-hidden="true">
+      <path className="b" d="M0 0h16v8H8v48h8v8H0zM80 0H64v8h8v48h-8v8h16z" />
+      <rect className="g" x="20" y="10" width="40" height="6" />
+      <rect className="s" x="20" y="24" width="40" height="16" />
+      <rect className="g" x="20" y="48" width="40" height="6" />
+    </svg>
+  );
+}
+
 export default function App() {
   const [parts, go] = useHash();
   const [chrome, setChrome] = useState<Chrome>({ context: "", step: 1, guide: "setup" });
@@ -143,6 +154,7 @@ function TopBar({ mode, onGuide, go }: { mode: string; onGuide: () => void; go: 
   return (
     <nav className="nav" aria-label="ViraLift">
       <a className="brand" href="#/run" onClick={(e) => (e.preventDefault(), go("run"))}>
+        <BrandMark />
         ViraLift
       </a>
       {tab("run", "run", "Run pipeline")}
