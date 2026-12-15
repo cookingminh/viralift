@@ -46,7 +46,7 @@ Exported FASTA and TSV files go to your Downloads folder.
 
 ## How a run works
 
-The app has three parts, **Run pipeline**, **Data crawler** and **Alias manager**, plus **Settings**. Press **?** on any page for a guide to that page.
+The app has three parts, **Run pipeline**, **Sequence crawler** and **Alias manager**, plus **Settings**. Press **?** on any page for a guide to that page.
 
 ### 1 · Setup
 
@@ -103,17 +103,17 @@ Changes save automatically, with a backup.
 
 ![Alias manager: canonical genes and their aliases](docs/screenshots/aliases.png)
 
-### Data crawler
+### Sequence crawler
 
 Fetch genomes for a virus from NCBI by organism or an NCBI search query, with filters for length, date and complete genomes. Downloads are split by species and de-duplicated. The output is a `.gb` file per species that goes straight into a run ([guide](DATA_CRAWLER_GUIDE.md)). NCBI asks for a contact email, which you enter once in Settings.
 
-![Data crawler: what to fetch, and the fetch panel](docs/screenshots/crawler.png)
+![Sequence crawler: what to fetch, and the fetch panel](docs/screenshots/crawler.png)
 
 ### Settings
 
 | Section | What it holds |
 |---|---|
-| **NCBI** | Your email (required by NCBI) and an optional API key for faster downloads. Used by the Data crawler. |
+| **NCBI** | Your email (required by NCBI) and an optional API key for faster downloads. Used by the Sequence crawler. |
 | **LLM alias review** | On/off, OpenAI API key and model. Adds **Suggest with LLM** to the Names step. |
 | **Updates** | Check for a newer version; the desktop app installs it and restarts. |
 | **Files** | Data folder, alias registry and settings file, with Copy and, in the desktop app, Open. |
@@ -177,7 +177,7 @@ An LLM can suggest canonical names for the uncertain names in the Names step. In
 |---|---|
 | `extracted_cds.tsv` | One row per gene per record: standard name, raw source name, record and reference coordinates, strand, method, status, coverage, identity, start/stop/frame checks |
 | `<gene>.fasta` / `all_genes.fasta` | The gene sequences that pass the export filters |
-| `manifest.csv` (Data crawler) | The fetched records: accession, organism, status |
+| `manifest.csv` (Sequence crawler) | The fetched records: accession, organism, status |
 
 ## Versions and reproducibility
 
@@ -202,7 +202,7 @@ viralift/
 ├── web/           FastAPI backend over the engine
 ├── frontend/      React + TypeScript UI
 ├── desktop/       Tauri desktop app: window, bundled engine and BLAST+, updater
-├── gbcrawler/     NCBI fetch and split (Data crawler)
+├── gbcrawler/     NCBI fetch and split (Sequence crawler)
 ├── feedback/      Google Apps Script that receives in-app feedback
 ├── ui/            Streamlit app (Docker image)
 ├── validation/    benchmark harnesses and notebooks
@@ -213,7 +213,7 @@ Further reading:
 
 - [Pipeline runner](PIPELINE_RUNNER_GUIDE.md): what happens between input and output.
 - [Alias manager](ALIAS_MANAGER_GUIDE.md): canonical names, aliases, keywords and exclusions.
-- [Data crawler](DATA_CRAWLER_GUIDE.md).
+- [Sequence crawler](DATA_CRAWLER_GUIDE.md).
 - [Codebase guide](CODEBASE_GUIDE.md).
 - [Validation and paper notes](docs/README.md), in Vietnamese.
 

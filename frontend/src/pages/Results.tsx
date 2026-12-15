@@ -71,7 +71,8 @@ export function Results({
     let rows = view.records as any[];
     const q = search.trim().toLowerCase();
     if (q) rows = rows.filter((r) => r.id.toLowerCase().includes(q));
-    if (health !== "all") rows = rows.filter((r) => (health === "review" ? r.health === "needs_review" || r.health === "no_genes" : r.health === health));
+    if (health === "variants") rows = rows.filter(hasVariant);
+    else if (health !== "all") rows = rows.filter((r) => (health === "review" ? r.health === "needs_review" || r.health === "no_genes" : r.health === health));
     if (refFilter !== "all") rows = rows.filter((r) => r.ref === refFilter);
     const gi = focus ? view.genes.findIndex((g: any) => g.name === focus) : -1;
     const val = (r: any, k: number) => (gi >= 0 ? r.cells[gi]?.[k] : Math.min(...r.cells.filter(Boolean).map((c: any) => c[k] ?? 999), 999)) ?? 999;
@@ -221,6 +222,7 @@ export function Results({
     passed: view.records.filter((r: any) => r.health === "passed").length,
     partial: view.records.filter((r: any) => r.health === "partial").length,
     failed: view.records.filter((r: any) => r.health === "failed").length,
+    variants: view.records.filter(hasVariant).length,
   };
 
   return (
@@ -233,9 +235,9 @@ export function Results({
           </div>
           <h1 className="h1">Results</h1>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 10 }}>
           <button
-            className="btn sm"
+            className="btn lg"
             onClick={async () => {
               onState({ ...run, stage: "setup" });
               await api.post(`/runs/${run.id}/back`);
@@ -244,7 +246,7 @@ export function Results({
           >
             Change setup
           </button>
-          <button className="btn sm" onClick={onNew}>
+          <button className="btn lg" onClick={onNew}>
             New run
           </button>
         </div>
@@ -276,7 +278,7 @@ export function Results({
             </button>
           )}
         </div>
-        {(checkLine || n.partial_records > 0 || view.several) && (
+        {(checkLine || n.partial_records > 0 || view.several || n.variants) && (
           <dl className="run-meta">
             {checkLine && (
               <div>
@@ -296,6 +298,47 @@ export function Results({
                   <span>
                     {fmt(n.partial_records)} records<span className="s"> · {fmt(n.absent)} genes outside the sequence are not counted</span>
                   </span>
+                </dd>
+              </div>
+            )}
+            {n.variants && (
+              <div>
+                <dt>Variants</dt>
+                <dd>
+                  <span>
+                    {n.variants.fs.genes ? (
+                      <span className="o-text">
+                        {fmt(n.variants.fs.genes)} frameshift{n.variants.fs.genes === 1 ? "" : "s"}
+                      </span>
+                    ) : (
+                      "No frameshifts"
+                    )}
+                    {" · "}
+                    {n.variants.stop.genes ? (
+                      <span className="o-text">
+                        {fmt(n.variants.stop.genes)} early stop{n.variants.stop.genes === 1 ? "" : "s"}
+                      </span>
+                    ) : (
+                      "no early stops"
+                    )}
+                    {counts.variants > 0 && (
+                      <>
+                        {" · "}
+                        <button
+                          className="linkbtn"
+                          onClick={() => {
+                            setHealth("variants");
+                            document.getElementById("matrix")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }}
+                        >
+                          Show these {fmt(counts.variants)} records
+                        </button>
+                      </>
+                    )}
+                  </span>
+                  <button className="linkbtn run-meta-act" onClick={() => download(`/runs/${run.id}/export/variants`)}>
+                    Download variants (TSV)
+                  </button>
                 </dd>
               </div>
             )}
@@ -370,13 +413,14 @@ export function Results({
           </span>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-          <div className="seg" role="group" aria-label="Show">
+          <div className="seg fill grow" role="group" aria-label="Show" style={{ flex: "1 1 100%" }}>
             {[
               ["all", `All · ${fmt(view.records.length)}`],
               ["review", `Needs review · ${fmt(counts.review)}`],
               ["passed", `Passed · ${fmt(counts.passed)}`],
               ["partial", `Partial · ${fmt(counts.partial)}`],
               ["failed", `Failed · ${fmt(counts.failed)}`],
+              ["variants", `Frameshift / early stop · ${fmt(counts.variants)}`],
             ]
               .filter(([k]) => k === "all" || k === "passed" || counts[k as keyof typeof counts] > 0)
               .map(([k, label]) => (
@@ -673,3 +717,7 @@ function useSplit() {
   return state;
 }
 
+// A record with a gene flagged fs (frameshift) or stop (early stop codon).
+function hasVariant(r: any): boolean {
+  return (r.cells ?? []).some((c: any) => c && c[7]);
+}

@@ -2,7 +2,7 @@
 // Results page (R1 on the design canvas): the two-track genome map, the gene
 // detail with its annotation check (C09) and "why this reference" (C10).
 // Nothing here changes the URL by itself, so the page never jumps.
-import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, fmt, pct } from "../api";
 import { RecordMap, SpanTrack, zoomControls, type View } from "../maps";
 import { STATUS_HELP, statusLabel } from "../status";
@@ -31,6 +31,16 @@ export function RecordPanel({
   const [detail, setDetail] = useState<any>(null);
   const [aligned, setAligned] = useState(true);
   const [view, setView] = useState<View>(null);
+  // Draw the map at the panel's width, so its labels keep their real size.
+  const mapBox = useRef<HTMLDivElement>(null);
+  const [mapW, setMapW] = useState<number>();
+  useLayoutEffect(() => {
+    const el = mapBox.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setMapW(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
   const [seqKind, setSeqKind] = useState<"aa" | "nt">("aa");
   const [allSeq, setAllSeq] = useState(false);
   const { busy, run: act } = useAction();
@@ -157,7 +167,9 @@ export function RecordPanel({
             </button>
           )}
         </div>
+        <div ref={mapBox}>
         <RecordMap
+          W={mapW ? Math.max(600, mapW) : undefined}
           refLabel={rec.reference.label}
           refLength={rec.reference.length}
           refGenes={rec.reference.genes}
@@ -171,6 +183,7 @@ export function RecordPanel({
           view={view}
           setView={setView}
         />
+        </div>
         <Fold id="map-legend" label="Legend">
         <div className="legend">
           <span>
@@ -208,94 +221,86 @@ export function RecordPanel({
             </h2>
             <span className="s">← → other genes of this record</span>
           </div>
-          <div className="row" style={{ gap: "28px 48px" }}>
-          <section className="sec" style={{ flex: "1 1 460px" }}>
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <span className={`pill ${d.mark === "l" || d.mark === "n" ? "o" : d.mark === "x" || d.mark === "q" ? "g" : ""}`} title={STATUS_HELP[d.status]}>
-                {statusLabel(d.status, d.mark)}
-              </span>
-              {d.ref && <span className="pill g">from reference {d.ref}</span>}
-              {d.source_name && d.source_name !== d.label && <span className="s">Annotated as “{d.source_name}”</span>}
-            </div>
-            {STATUS_HELP[d.status] && <p className="s">{STATUS_HELP[d.status]}</p>}
-            <div className="grid2" style={{ gap: 20 }}>
-              <div className="col" style={{ gap: 6 }}>
-                <span className="lbl">Coverage</span>
-                <span className={`big${d.status.includes("coverage") ? " o" : ""}`} style={{ fontSize: 24 }}>
-                  {pct(d.coverage)}
+          <div className="gene-cols">
+            <div className="col" style={{ gap: 14, minWidth: 0 }}>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <span className={`pill ${d.mark === "l" || d.mark === "n" ? "o" : d.mark === "x" || d.mark === "q" ? "g" : ""}`} title={STATUS_HELP[d.status]}>
+                  {statusLabel(d.status, d.mark)}
                 </span>
-                <Meter value={d.coverage} cutoff={d.cutoffs.coverage} warn={d.status.includes("coverage")} />
-                <span className="s">Run cut-off: {fmt(d.cutoffs.coverage)}%</span>
+                {d.ref && <span className="pill g">from reference {d.ref}</span>}
+                {d.source_name && d.source_name !== d.label && <span className="s">annotated as “{d.source_name}”</span>}
               </div>
-              <div className="col" style={{ gap: 6 }}>
-                <span className="lbl">Identity</span>
-                <span className={`big${d.status.includes("identity") ? " o" : ""}`} style={{ fontSize: 24 }}>
-                  {pct(d.identity)}
-                </span>
-                <Meter value={d.identity} cutoff={d.cutoffs.identity} warn={d.status.includes("identity")} />
-                <span className="s">Run cut-off: {fmt(d.cutoffs.identity)}%</span>
+              {(d.mark === "l" || d.mark === "n") && (boundaryReason(d) ?? STATUS_HELP[d.status]) && (
+                <p className="s o-text" style={{ margin: 0 }}>
+                  {boundaryReason(d) ?? STATUS_HELP[d.status]}
+                </p>
+              )}
+              <div className="col" style={{ gap: 8 }}>
+                {(
+                  [
+                    ["Coverage", d.coverage, d.cutoffs.coverage, d.status.includes("coverage")],
+                    ["Identity", d.identity, d.cutoffs.identity, d.status.includes("identity")],
+                  ] as [string, number, number, boolean][]
+                ).map(([label, value, cut, warn]) => (
+                  <div key={label} className="gene-stat" title={`Run cut-off: ${fmt(cut)}%`}>
+                    <span className="lbl">{label}</span>
+                    <span className={`big${warn ? " o" : ""}`}>{pct(value)}</span>
+                    <Meter value={value} cutoff={cut} warn={warn} />
+                  </div>
+                ))}
               </div>
-            </div>
-            <table className="mx tl">
-              <thead>
-                <tr>
-                  <th style={{ width: "30%" }} />
-                  <th style={{ width: "40%" }}>Coordinates</th>
-                  <th>Length</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row" style={{ fontWeight: 600 }}>
-                    Record
-                  </th>
-                  <td className="mono">{d.start ? `${fmt(d.start)}–${fmt(d.end)} (${d.strand})` : "—"}</td>
-                  <td className="mono">{d.length ? `${fmt(d.length)} nt` : "—"}</td>
-                </tr>
-                <tr>
-                  <th scope="row" style={{ fontWeight: 600 }}>
-                    Reference
-                  </th>
-                  <td className="mono">{d.ref_start ? `${fmt(d.ref_start)}–${fmt(d.ref_end)}` : "—"}</td>
-                  <td className="mono">{d.ref_length ? `${fmt(d.ref_length)} nt` : "—"}</td>
-                </tr>
-                <tr>
-                  <th scope="row" style={{ fontWeight: 600 }}>
-                    Method
-                  </th>
-                  <td>
-                    {d.method === "direct" ? (d.annotation_check ? "Direct + check" : "Direct") : "tblastn"}
-                    {d.rescue ? ` · ${d.rescue}` : ""}
-                  </td>
-                  <td>{d.length && d.ref_length ? `${Math.round((100 * d.length) / d.ref_length)}% of ref.` : "—"}</td>
-                </tr>
-                {d.raw_start && (d.raw_start !== d.start || d.raw_end !== d.end) && (
+              <table className="mx tl gene-facts">
+                <tbody>
                   <tr>
-                    <th scope="row" style={{ fontWeight: 600 }}>
-                      Raw hit
-                    </th>
-                    <td className="mono">
-                      {fmt(d.raw_start)}–{fmt(d.raw_end)}
-                    </td>
-                    <td className="s">before the boundary checks</td>
+                    <th scope="row">Record</th>
+                    <td className="mono">{d.start ? `${fmt(d.start)}–${fmt(d.end)} (${d.strand})` : "—"}</td>
+                    <td className="s">{d.length ? `${fmt(d.length)} nt` : ""}</td>
                   </tr>
-                )}
-                {(d.has_start !== null || d.has_stop !== null) && (
                   <tr>
-                    <th scope="row" style={{ fontWeight: 600 }}>
-                      Checks
-                    </th>
-                    <td colSpan={2}>
-                      start codon {d.has_start ? "✓" : "✗"} · stop codon {d.has_stop ? "✓" : "✗"} · in frame {d.in_frame ? "✓" : "✗"} ·{" "}
-                      {d.internal_stop ? <span className="o-text">stop codon inside the gene ✗ (codon {d.internal_stop})</span> : "no stop inside ✓"}
-                    </td>
+                    <th scope="row">Reference</th>
+                    <td className="mono">{d.ref_start ? `${fmt(d.ref_start)}–${fmt(d.ref_end)}` : "—"}</td>
+                    <td className="s">{d.ref_length ? `${fmt(d.ref_length)} nt` : ""}</td>
                   </tr>
-                )}
-              </tbody>
-            </table>
-            {d.ref_start !== null && (
-              <>
-                {d.export ? (
+                  <tr>
+                    <th scope="row">Method</th>
+                    <td>
+                      {d.method === "direct" ? (d.annotation_check ? "Direct + check" : "Direct") : "tblastn"}
+                      {d.rescue ? ` · ${d.rescue}` : ""}
+                    </td>
+                    <td className="s">{d.length && d.ref_length ? `${Math.round((100 * d.length) / d.ref_length)}% of ref.` : ""}</td>
+                  </tr>
+                  {d.raw_start && (d.raw_start !== d.start || d.raw_end !== d.end) && (
+                    <tr>
+                      <th scope="row">Raw hit</th>
+                      <td className="mono">
+                        {fmt(d.raw_start)}–{fmt(d.raw_end)}
+                      </td>
+                      <td className="s">before checks</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+              {(d.has_start !== null || d.has_stop !== null) && (
+                <div className="col" style={{ gap: 6 }}>
+                  <div className="chips">
+                    {(
+                      [
+                        [d.status === "ok_no_start_codon" ? "no start, as in ref." : "start", d.status === "ok_no_start_codon" ? null : d.has_start],
+                        [d.status === "ok_no_stop_codon" ? "no stop, as in ref." : "stop", d.status === "ok_no_stop_codon" ? null : d.has_stop],
+                        ["frame", d.in_frame],
+                        [d.internal_stop ? `stop inside (codon ${fmt(d.internal_stop)})` : "no stop inside", !d.internal_stop],
+                      ] as [string, boolean | null][]
+                    ).map(([label, ok]) => (
+                      <span key={label} className={`chip${ok === false ? " bad" : ""}`}>
+                        {label} {ok === null ? "" : ok ? "✓" : "✗"}
+                      </span>
+                    ))}
+                  </div>
+                  <StopNote d={d} />
+                </div>
+              )}
+              {d.ref_start !== null &&
+                (d.export ? (
                   <ExportControls x={d.export} busy={busy} action={action} />
                 ) : (
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -306,57 +311,61 @@ export function RecordPanel({
                       {d.excluded ? "Include again" : "Exclude"}
                     </button>
                   </div>
-                )}
-              </>
-            )}
-          </section>
+                ))}
+            </div>
 
-          <section className="sec" style={{ flex: "1 1 460px" }}>
-            {d.check ? <CheckPanel d={d} rec={rec} busy={busy} action={action} /> : <h2 className="h2">Sequence</h2>}
-            {d.nt ? (
-              <div className="col" style={{ gap: 6 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="lbl">{seqKind === "aa" ? `Protein · ${fmt(d.aa?.length ?? 0)} aa` : `Nucleotides · ${fmt(d.nt.length)} nt`}</span>
-                  <Seg
-                    value={seqKind}
-                    onChange={setSeqKind}
-                    options={[
-                      { value: "aa", label: "aa" },
-                      { value: "nt", label: "nt" },
-                    ]}
-                  />
-                </div>
-                {(() => {
-                  const s = (seqKind === "aa" ? d.aa : d.nt) ?? "";
-                  const cut = 600;
-                  return (
-                    <>
-                      <div className="mono code">{allSeq || s.length <= cut ? s : s.slice(0, cut) + "…"}</div>
-                      <div style={{ display: "flex", gap: 12 }}>
-                        {s.length > cut && (
-                          <button className="btn g" style={{ paddingLeft: 0 }} onClick={() => setAllSeq(!allSeq)}>
-                            {allSeq ? "Show less" : "Show all"}
-                          </button>
-                        )}
-                        <button
-                          className="btn g"
-                          style={{ paddingLeft: 0 }}
-                          onClick={() => {
-                            navigator.clipboard?.writeText(`>${recordId}_${d.label}\n${s}`);
-                            toast("Copied as FASTA");
-                          }}
-                        >
-                          Copy as FASTA
-                        </button>
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-            ) : (
-              <p className="s">No sequence for this gene on the record.</p>
-            )}
-          </section>
+            <GeneTabs
+              d={d}
+              rec={rec}
+              busy={busy}
+              action={action}
+              variantsUrl={d.has_sequence && d.ref_start !== null ? `/runs/${run.id}/records/${encodeURIComponent(recordId)}/genes/${encodeURIComponent(d.name)}/variants` : null}
+              sequence={
+                d.nt ? (
+                  <div className="col" style={{ gap: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="lbl">{seqKind === "aa" ? `Protein · ${fmt(d.aa?.length ?? 0)} aa` : `Nucleotides · ${fmt(d.nt.length)} nt`}</span>
+                      <Seg
+                        value={seqKind}
+                        onChange={setSeqKind}
+                        options={[
+                          { value: "aa", label: "aa" },
+                          { value: "nt", label: "nt" },
+                        ]}
+                      />
+                    </div>
+                    {(() => {
+                      const s = (seqKind === "aa" ? d.aa : d.nt) ?? "";
+                      const cut = 600;
+                      return (
+                        <>
+                          <div className="mono code">{allSeq || s.length <= cut ? s : s.slice(0, cut) + "…"}</div>
+                          <div style={{ display: "flex", gap: 12 }}>
+                            {s.length > cut && (
+                              <button className="btn g" style={{ paddingLeft: 0 }} onClick={() => setAllSeq(!allSeq)}>
+                                {allSeq ? "Show less" : "Show all"}
+                              </button>
+                            )}
+                            <button
+                              className="btn g"
+                              style={{ paddingLeft: 0 }}
+                              onClick={() => {
+                                navigator.clipboard?.writeText(`>${recordId}_${d.label}\n${s}`);
+                                toast("Copied as FASTA");
+                              }}
+                            >
+                              Copy as FASTA
+                            </button>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <p className="s">No sequence for this gene on the record.</p>
+                )
+              }
+            />
           </div>
         </section>
       )}
@@ -380,7 +389,10 @@ export function RecordPanel({
               </tr>
             </thead>
             <tbody>
-              {rec.features.map((f: any, i: number) => (
+              {[...rec.features]
+                // in record order; genes not placed on the record go last, in reference order
+                .sort((a: any, b: any) => (a.start ?? Infinity) - (b.start ?? Infinity) || (a.ref_start ?? Infinity) - (b.ref_start ?? Infinity))
+                .map((f: any, i: number) => (
                 <tr key={f.name + i} className={`click${f.name === selected ? " sel" : ""}`} onClick={() => pick(f.name)}>
                   <th scope="row" style={{ fontWeight: 600 }}>
                     {f.label}
@@ -458,7 +470,7 @@ function ExportControls({ x, busy, action }: { x: any; busy: string | null; acti
 
 // Where the annotation and tblastn each place the gene, side by side, and
 // which one the run uses. Switching is always possible, both ways.
-function CheckPanel({ d, busy, action }: { d: any; rec: any; busy: string | null; action: (a: string) => void }) {
+function CheckPanel({ d, busy, action, heading = true }: { d: any; rec: any; busy: string | null; action: (a: string) => void; heading?: boolean }) {
   const c = d.check;
   const ann = c.annotation?.start ? c.annotation : null;
   const tbn = c.tblastn?.start ? c.tblastn : null;
@@ -477,7 +489,7 @@ function CheckPanel({ d, busy, action }: { d: any; rec: any; busy: string | null
   ];
   return (
     <>
-      <h2 className="h2">{both || c.can_check ? "Annotation or tblastn" : "Placement"}</h2>
+      {heading && <h2 className="h2">{both || c.can_check ? "Annotation or tblastn" : "Placement"}</h2>}
       <div className="col" style={{ gap: 10 }}>
         <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
           <span className="lbl" style={{ width: 92 }}>
@@ -567,144 +579,308 @@ function CheckPanel({ d, busy, action }: { d: any; rec: any; busy: string | null
               </button>
             )
           )}
-          {both && !same && <span className="s">Switch back at any time.</span>}
         </div>
       )}
     </>
   );
 }
 
-function WhyReference({ choice, recordId }: { choice: any; recordId: string }) {
-  const [help, setHelp] = useState(false);
-  const leaning = choice.affinities.filter((a: any) => a.leans);
-  const used = choice.fits.find((f: any) => f.ref === choice.chosen);
-  const best = [...choice.fits].sort((x: any, y: any) => y.fit - x.fit)[0];
-  const others = choice.fits.filter((f: any) => f.ref !== choice.chosen);
-  const margin = choice.margin ?? 2;
+function WhyReference({ choice }: { choice: any; recordId: string }) {
+  const [open, setOpen] = useState(false);
   const pts = (v: number) => (Math.round(v * 10) / 10).toFixed(1);
-  const headline =
-    !used || !best
-      ? null
-      : best.ref === used.ref
-        ? `${used.ref} fits best: ${pts(used.fit)}${others.length ? ` vs ${others.map((f: any) => `${pts(f.fit)} for ${f.ref}`).join(", ")}` : ""}.`
-        : `${best.ref} fits ${pts(best.fit)}, ${used.ref} ${pts(used.fit)}: within ${fmt(margin)} points, so the main reference ${used.ref} is kept.`;
-  const idLine = (a: any) =>
-    Object.entries(a.identities ?? {})
-      .map(([ref, v]) => `${ref} ${v}%`)
-      .join(" · ");
+  const fits: any[] = choice.fits;
+  const used = fits.find((f) => f.ref === choice.chosen);
+  const next = fits.filter((f) => f.ref !== choice.chosen).sort((x, y) => y.fit - x.fit)[0];
+  // genes clearly closer to a reference this record does not use
+  const elsewhere = (choice.affinities as any[]).filter((a) => a.leans && a.closest !== choice.chosen);
+  if (!used) return null;
   return (
-    <section className="sec">
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <div className="kick">{recordId} · why this reference</div>
-        <button className="qbtn sm" aria-label="How the reference is chosen" aria-haspopup="dialog" onClick={() => setHelp(true)}>
-          ?
+    <section className="sec why">
+      <div className="why-line">
+        <span className="lbl">Reference</span>
+        <span className="why-ref">
+          <b>{used.ref}</b>
+          <span className="mono">{used.label}</span>
+        </span>
+        <span className="s">
+          fit <b className="mono" style={{ color: "var(--ink)" }}>{pts(used.fit)}</b>
+          {next ? (
+            <>
+              {" "}
+              · next {next.ref} <span className="mono">{pts(next.fit)}</span>
+            </>
+          ) : null}{" "}
+          · of {fits.length} references
+        </span>
+        {elsewhere.map((a) => (
+          <span key={a.gene} className="why-tag">
+            {a.label} closer to {a.closest}
+          </span>
+        ))}
+        <button className="btn sm why-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide details ▴" : "Details ▾"}
         </button>
       </div>
-      {help && <ChoiceHelp choice={choice} onClose={() => setHelp(false)} />}
-      <div className="row" style={{ gap: "24px 48px" }}>
-        <div className="col" style={{ flex: "1 1 360px", gap: 10 }}>
-          {headline && <p className="p" style={{ margin: 0 }}>{headline}</p>}
-          <table className="mx tl">
-            <thead>
-              <tr>
-                <th style={{ width: "12%" }}>Ref</th>
-                <th style={{ width: "20%" }}>Fit · 0–100</th>
-                <th style={{ width: "22%" }}>Genes</th>
-                <th>Protein identity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {choice.fits.map((f: any) => (
-                <tr key={f.ref}>
-                  <td className="rf">{f.ref}</td>
-                  <td>{f.ref === choice.chosen ? <b>{pts(f.fit)}</b> : pts(f.fit)}</td>
-                  <td title="Genes that pass the run's cut-offs, of the genes compared">
-                    {f.passed} of {f.expected}
-                  </td>
-                  <td>
-                    {pct(f.identity)} {f.ref === choice.chosen && <span className="pill f">Used</span>}
-                  </td>
+      {open && (
+        <div className="col" style={{ gap: 8 }}>
+          <div style={{ overflowX: "auto" }}>
+            <table className="why-table">
+              <thead>
+                <tr className="group">
+                  <th colSpan={3} />
+                  <th colSpan={choice.affinities.length}>Protein identity, by gene</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+                <tr>
+                  <th className="ref">Reference</th>
+                  <th>
+                    Fit <span className="s">0–100</span>
+                  </th>
+                  <th className="sep">Genes</th>
+                  {(choice.affinities as any[]).map((a) => (
+                    <th key={a.gene}>{a.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {fits.map((f) => {
+                  const on = f.ref === choice.chosen;
+                  const topFit = f.fit === Math.max(...fits.map((x) => x.fit));
+                  return (
+                    <tr key={f.ref} className={on ? "on" : ""}>
+                      <th scope="row" className="ref">
+                        <span className="why-refcell">
+                          <b>{f.ref}</b>
+                          <span className="mono">{f.label}</span>
+                          {on && <span className="pill f">used</span>}
+                        </span>
+                      </th>
+                      <td className={topFit ? "best" : "dim"}>{pts(f.fit)}</td>
+                      <td className="dim sep">
+                        {f.passed}/{f.expected}
+                      </td>
+                      {(choice.affinities as any[]).map((a) => {
+                        const v = a.identities?.[f.ref];
+                        const vals = fits.map((x) => a.identities?.[x.ref]).filter((x) => x != null) as number[];
+                        const lean = a.leans && a.closest === f.ref;
+                        const cls = lean ? (on ? "best" : "other") : v != null && v < Math.max(...vals) ? "dim" : "";
+                        return (
+                          <td key={a.gene} className={cls}>
+                            {v == null ? "—" : `${v.toFixed(1)}%`}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
           <span className="s">
-            {choice.basis === "annotation" ? "Compared on the record’s own annotated genes." : "Compared on the genes tblastn placed against each reference."} Another reference is used only when it fits at least {fmt(margin)} points better.
+            Bold: clearly closest (≥ {fmt(choice.lean_points ?? 1)} point and {fmt(choice.lean_residues ?? 3)} aa) · <span className="o-text">orange</span>: closest is not the reference in use · switching needs +{fmt(choice.margin ?? 2)} fit
+            {choice.affinities.some((a: any) => fits.some((f) => a.identities?.[f.ref] == null)) ? " · — not placed" : ""}
+            {choice.added > 0 ? ` · ${choice.added} gene(s) taken from another reference` : ""}
           </span>
         </div>
-        <div className="col" style={{ flex: "1 1 320px", gap: 6 }}>
-          <span className="h3">Gene by gene</span>
-          <span className="s">Which reference each gene’s protein is closer to, and by how many identity points.</span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {choice.affinities.length === 0 && <span className="s">Not enough genes placed against two references.</span>}
-            {choice.affinities.map((a: any) => (
-              <span key={a.gene} className={`pill${a.closest !== choice.chosen && a.leans ? " o" : a.leans ? "" : " g"}`} title={`${a.label}: ${idLine(a)}${a.leans ? "" : " · too close to call"}`}>
-                {a.label} · {a.closest} +{pts(a.gap)}
-              </span>
-            ))}
-          </div>
-          {choice.affinities.length > 0 && <span className="s">Outlined: clearly closer · grey: too close to call · orange: closer to a reference this record does not use.</span>}
-          {choice.elsewhere.length > 0 ? (
-            <p className="p">
-              {choice.elsewhere.join(", ")} {choice.elsewhere.length > 1 ? "are" : "is"} clearly closer to another reference. Worth a look; not a recombination test.
-            </p>
-          ) : leaning.length > 0 ? (
-            <p className="s">Every gene that clearly leans to one reference leans to {choice.chosen}.</p>
-          ) : (
-            choice.affinities.length > 0 && <p className="s">No gene leans clearly to one reference.</p>
-          )}
-          {choice.added > 0 && <p className="s">{choice.added} gene(s) came from another reference.</p>}
-        </div>
-      </div>
+      )}
     </section>
   );
 }
 
-function ChoiceHelp({ choice, onClose }: { choice: any; onClose: () => void }) {
-  const margin = choice.margin ?? 2;
-  const used = choice.fits.find((f: any) => f.ref === choice.chosen) ?? choice.fits[0];
-  // an example from this record: its gene with the widest gap
-  const ex = [...choice.affinities].sort((x: any, y: any) => y.gap - x.gap)[0];
-  const exNext = ex ? Object.keys(ex.identities ?? {}).find((r) => r !== ex.closest) : null;
-  const example = ex && exNext && ex.gap > 0 ? `“${ex.label} · ${ex.closest} +${ex.gap.toFixed(1)}” = ${ex.label} is ${ex.gap.toFixed(1)} points more identical to ${ex.closest} than to ${exNext}` : null;
+function StopNote({ d }: { d: any }) {
+  if (d.status !== "invalid_boundaries" || !d.has_start || d.has_stop || !d.start || !d.end) return null;
+  if (d.first_stop_end == null) return <span className="s">No in-frame stop before the record ends.</span>;
+  const plus = d.strand !== "-";
+  const expected = d.ref_length ? (plus ? d.start + d.ref_length - 1 : d.end - d.ref_length + 1) : null;
+  const past = expected != null ? (plus ? d.first_stop_end - expected : expected - d.first_stop_end) : null;
   return (
-    <Dialog title="How the reference is chosen" onClose={onClose} width={560}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h2 className="h2">How the reference is chosen</h2>
-        <button className="btn g" onClick={onClose} aria-label="Close">
-          Close
+    <span className="s">
+      Next in-frame stop at <span className="mono">{fmt(d.first_stop_end)}</span>
+      {past != null && past !== 0 ? `, ${fmt(Math.abs(past))} nt ${past > 0 ? "past" : "before"} the reference end` : ""}.
+    </span>
+  );
+}
+
+const VARIANT_KIND: Record<string, string> = {
+  substitution: "Substitution",
+  insertion: "Insertion",
+  deletion: "Deletion",
+  stop_gained: "Early stop",
+  frameshift: "Frameshift",
+  starts_late: "Starts late",
+  ends_early: "Ends early",
+  starts_early: "Starts early",
+  ends_late: "Ends late",
+};
+const VARIANT_PLURAL: Record<string, string> = {
+  substitution: "substitutions",
+  insertion: "insertions",
+  deletion: "deletions",
+  stop_gained: "early stops",
+  frameshift: "frameshifts",
+};
+const SERIOUS = new Set(["frameshift", "stop_gained"]);
+
+function useVariants(url: string | null, stamp: string) {
+  const [v, setV] = useState<any>(null);
+  useEffect(() => {
+    let live = true;
+    setV(null);
+    if (!url) return;
+    api
+      .get(url)
+      .then((out: any) => live && setV(out))
+      .catch((e) => live && setV({ variants: [], summary: {}, reason: `Could not compare: ${e.message}` }));
+    return () => {
+      live = false;
+    };
+  }, [url, stamp]);
+  return v;
+}
+
+type GeneTab = "placement" | "variants" | "sequence";
+
+// The gene's evidence, one tab at a time: where it sits, what changed, the sequence.
+function GeneTabs(props: { d: any; rec: any; busy: string | null; action: (a: string) => void; variantsUrl: string | null; sequence: ReactNode }) {
+  const { d } = props;
+  const v = useVariants(props.variantsUrl, `${d.status}:${d.start}:${d.end}`);
+  const [picked, setPicked] = useState<GeneTab | null>(null);
+  const tabs = ([d.check ? "placement" : null, props.variantsUrl ? "variants" : null, "sequence"].filter(Boolean) as GeneTab[]);
+  const fallback: GeneTab = d.check && (d.mark === "l" || d.mark === "n") ? "placement" : props.variantsUrl ? "variants" : tabs[0];
+  const tab = picked && tabs.includes(picked) ? picked : fallback;
+  const n = v?.variants?.length;
+  const serious = (v?.variants ?? []).some((x: any) => SERIOUS.has(x.kind));
+  const label = (t: GeneTab) =>
+    t === "placement" ? "Placement" : t === "sequence" ? "Sequence" : (
+      <>
+        Variants{n != null ? ` · ${fmt(n)}` : ""}
+        {serious && <span className="tab-dot" aria-label="frameshift or early stop" />}
+      </>
+    );
+  return (
+    <div className="col" style={{ gap: 14, minWidth: 0 }}>
+      <div className="tabs sm" role="tablist">
+        {tabs.map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setPicked(t)}>
+            {label(t)}
+          </button>
+        ))}
+      </div>
+      {tab === "placement" && d.check && <CheckPanel d={d} rec={props.rec} busy={props.busy} action={props.action} heading={false} />}
+      {tab === "variants" && <VariantsPanel v={v} gene={d.label} />}
+      {tab === "sequence" && props.sequence}
+    </div>
+  );
+}
+
+// Protein differences of this gene against its reference gene.
+function VariantsPanel({ v, gene }: { v: any; gene: string }) {
+  const [all, setAll] = useState(false);
+  useEffect(() => setAll(false), [v]);
+  // frameshifts and early stops first: they change the protein the most
+  const raw: any[] = v?.variants ?? [];
+  const list = [...raw.filter((x) => SERIOUS.has(x.kind)), ...raw.filter((x) => !SERIOUS.has(x.kind))];
+  const shown = all ? list : list.slice(0, 8);
+  const counts = Object.entries(v?.summary ?? {}).map(([k, n]: [string, any]) => `${fmt(n)} ${n === 1 ? (VARIANT_KIND[k] ?? k).toLowerCase() : VARIANT_PLURAL[k] ?? (VARIANT_KIND[k] ?? k).toLowerCase()}`);
+  const ref = v?.letter ? `${v.letter} · ${v.reference}` : v?.reference;
+  if (!v)
+    return (
+      <span className="s">
+        <Spinner /> Comparing proteins…
+      </span>
+    );
+  if (v.reason) return <span className="s">{v.reason}</span>;
+  if (!list.length) return <span className="s">Same protein as the reference{ref ? ` (${ref})` : ""}, {fmt(v.ref_aa)} aa.</span>;
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="p">
+        {counts.join(" · ")} <span className="s">vs {ref}</span>
+      </span>
+      <ProteinTrack v={v} />
+      <table className="mx tl var-table">
+        <tbody>
+          {shown.map((x, i) => (
+            <tr key={i}>
+              <td className={`mono${SERIOUS.has(x.kind) ? " o-text" : ""}`} style={{ width: "24%", fontWeight: SERIOUS.has(x.kind) ? 700 : undefined }}>
+                {x.label}
+              </td>
+              <td className="s">
+                {SERIOUS.has(x.kind) || !["substitution"].includes(x.kind) ? `${VARIANT_KIND[x.kind] ?? x.kind}` : ""}
+                {SERIOUS.has(x.kind) || !["substitution"].includes(x.kind) ? " · " : ""}
+                {x.note ||
+                  (x.kind === "substitution"
+                    ? `aa ${fmt(x.ref_pos)}`
+                    : x.kind === "deletion"
+                      ? `${fmt(x.ref.length)} aa missing`
+                      : x.kind === "insertion"
+                        ? `${fmt(x.alt.length)} aa extra`
+                        : x.kind === "stop_gained"
+                          ? `stop at aa ${fmt(x.ref_pos)} of ${fmt(v.ref_aa)}`
+                          : "")}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {list.length > 8 && (
+        <button className="btn g" style={{ paddingLeft: 0, alignSelf: "flex-start" }} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${fmt(list.length)}`}
         </button>
+      )}
+    </div>
+  );
+}
+
+// The reference protein as a line: a tick per difference, the part an early
+// stop, a frameshift or a partial record loses drawn dashed.
+function ProteinTrack({ v }: { v: any }) {
+  const len = Math.max(1, v.ref_aa);
+  const at = (p: number) => `${Math.max(0, Math.min(100, ((p - 0.5) / len) * 100))}%`;
+  const lost: { from: number; to: number; serious: boolean }[] = [];
+  const ticks: { pos: number; kind: string; label: string }[] = [];
+  for (const x of v.variants as any[]) {
+    if (x.kind === "stop_gained" || x.kind === "frameshift") {
+      ticks.push({ pos: x.ref_pos, kind: "serious", label: x.label });
+      // the protein ends at an early stop; after a frameshift it is read in the wrong frame
+      lost.push({ from: x.ref_pos, to: len, serious: true });
+    } else if (x.kind === "ends_early") lost.push({ from: x.ref_pos, to: len, serious: false });
+    else if (x.kind === "starts_late") lost.push({ from: 1, to: x.ref.length, serious: false });
+    else if (x.kind === "insertion" || x.kind === "deletion") ticks.push({ pos: x.ref_pos, kind: "indel", label: x.label });
+    else if (x.kind === "substitution") ticks.push({ pos: x.ref_pos, kind: "sub", label: x.label });
+  }
+  const first = ticks.find((t) => t.kind === "serious");
+  return (
+    <div className="ptrack" aria-hidden="true">
+      <div className="ptrack-line">
+        {lost.map((l, i) => (
+          <span key={i} className={`ptrack-lost${l.serious ? " o" : ""}`} style={{ left: at(l.from), width: `calc(${at(l.to + 1)} - ${at(l.from)})` }} />
+        ))}
+        {ticks.map((t, i) => (
+          <i key={i} className={`ptrack-tick ${t.kind}`} style={{ left: at(t.pos) }} title={t.label} />
+        ))}
+        {first && (
+          <span className="ptrack-label" style={{ left: at(first.pos), transform: first.pos / len > 0.8 ? "translateX(-100%)" : first.pos / len < 0.2 ? "none" : "translateX(-50%)" }}>
+            {first.label}
+          </span>
+        )}
       </div>
-    <div className="help-box">
-      <div>
-        <b>Fit · 0–100</b>
-        <p>
-          How much of each reference’s proteins the record carries, weighted by how identical they are: the sum over genes of protein length × coverage × identity, divided by the total protein length.{" "}
-          {choice.basis === "annotation"
-            ? "This record is annotated, so its genes are translated and aligned to each reference’s protein of the same name."
-            : "This record has no usable annotation, so it is lifted with tblastn against every reference."}{" "}
-          A gene a reference lacks counts as zero; one it cuts differently scores lower.
-        </p>
-      </div>
-      <div>
-        <b>Which reference is used</b>
-        <p>
-          The main reference (A) stays unless another fits at least {fmt(margin)} points better. References a point or two apart lift a record the same way, and switching on that noise would only mix their gene-boundary conventions.
-        </p>
-      </div>
-      <div>
-        <b>Genes and protein identity</b>
-        <p>
-          “{used?.passed} of {used?.expected}” counts the genes compared that pass the run’s coverage and identity cut-offs. Protein identity is their average, weighted by length. Replicase proteins over {fmt(choice.long_aa ?? 1500)} aa (ORF1a, ORF1ab) are left out when shorter genes are there: they carry the same signal and take far longer to align.
-        </p>
-      </div>
-      <div>
-        <b>Gene by gene</b>
-        <p>
-          Each gene’s protein identity to every reference; the pill names the closest one and the gap to the next, in identity points{example ? ` (${example})` : ""}. Hover a pill for every value. A gap counts only above {fmt(choice.lean_points ?? 1)} point and {fmt(choice.lean_residues ?? 3)} amino acids, so a short gene needs a wider one. This marks genes worth a look; it does not choose the reference and is not a recombination test.
-        </p>
+      <div className="ptrack-axis">
+        <span>1</span>
+        <span>{fmt(len)} aa</span>
       </div>
     </div>
-    </Dialog>
   );
+}
+
+// Invalid boundary: say which check failed instead of listing them all.
+function boundaryReason(d: any): string | null {
+  if (d.status !== "invalid_boundaries") return null;
+  const out: string[] = [];
+  if (d.has_start === false) out.push("No ATG start codon");
+  if (d.has_stop === false) {
+    const far = d.first_stop_end == null || (d.ref_length && d.start && d.end && Math.abs(d.first_stop_end - (d.strand === "-" ? d.end - d.ref_length + 1 : d.start + d.ref_length - 1)) >= 30);
+    out.push(far && d.has_start ? "No stop codon at the end: likely frameshift" : "No stop codon at the end");
+  }
+  if (d.in_frame === false) out.push("Length not a multiple of 3");
+  if (d.internal_stop) out.push(`Stop codon inside the gene (codon ${fmt(d.internal_stop)})`);
+  return out.length ? out.join(" · ") + "." : null;
 }

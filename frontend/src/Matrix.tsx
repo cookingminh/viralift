@@ -11,7 +11,7 @@ export type MatrixRecord = {
   id: string;
   health: string;
   ref?: string | null;
-  cells: (null | [string, string, number | null, number | null, string | null, number?, number?])[];
+  cells: (null | [string, string, number | null, number | null, string | null, number?, number?, (string | null)?])[];
   extra: string[];
   passed: number;
   total: number;
@@ -251,16 +251,21 @@ export function Matrix(props: {
                 const yy = y + 4;
                 const h = ROW_H - 8;
                 if (!c) return null;
-                const [m, status, identity, coverage, fromRef, blast, short] = c;
+                const [m, status, identity, coverage, fromRef, blast, short, vflag] = c;
                 const g = genes[i];
                 const isSel = sel && selected.gene === g.name;
-                const tip = `${g.label} · ${statusLabel(status, m)}${identity != null ? ` · ${identity}% identity` : ""}${coverage != null ? ` · ${coverage}% coverage` : ""}${blast ? " · placed by tblastn" : ""}${fromRef ? ` · from reference ${fromRef}` : ""}${short ? " · much shorter than the reference gene" : ""}\n${STATUS_HELP[status] ?? ""}`;
+                const tip = `${g.label} · ${statusLabel(status, m)}${identity != null ? ` · ${identity}% identity` : ""}${coverage != null ? ` · ${coverage}% coverage` : ""}${blast ? " · placed by tblastn" : ""}${fromRef ? ` · from reference ${fromRef}` : ""}${short ? " · much shorter than the reference gene" : ""}${vflag === "fs" ? " · frameshift suspected" : vflag === "stop" ? " · early stop codon" : ""}\n${STATUS_HELP[status] ?? ""}`;
                 const filled = m === "d" || m === "t" || m === "l";
                 return (
                   <g key={i} data-rec={r.id} data-gene={g.name} className="mx-cell">
                     <rect x={x} y={yy} width={r1(cellW)} height={h} className={`c-${m}`} />
                     {blast ? <rect x={x} y={yy} width={r1(cellW)} height={h} fill={`url(#${filled ? "mx-hatch-on" : "mx-hatch-ink"})`} pointerEvents="none" /> : null}
                     {short ? <path d={`M${r1(x + cellW - 7)},${yy}h7v7z`} fill="var(--signal)" pointerEvents="none" /> : null}
+                    {vflag ? (
+                      <text x={r1(x + 4)} y={yy + h - 4} className={`mx-vflag${filled ? " on" : ""}`} pointerEvents="none">
+                        {vflag === "fs" ? "fs" : "stop"}
+                      </text>
+                    ) : null}
                     {fromRef ? (
                       <text x={r1(x + cellW - 3)} y={yy + h - 3} textAnchor="end" className="mx-from" pointerEvents="none">
                         {fromRef}
@@ -318,6 +323,20 @@ export function MatrixLegend() {
         Placed by tblastn
       </span>
       <span>{sw("c-r")} Rescued / adjusted</span>
+      <span>
+        {sw(
+          "c-r",
+          <>
+            <defs>
+              <pattern id="lg-hi" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="5" stroke="var(--ink)" strokeWidth="1.4" opacity=".35" />
+              </pattern>
+            </defs>
+            <rect x="0.75" y="0.75" width="20.5" height="10.5" fill="url(#lg-hi)" />
+          </>,
+        )}{" "}
+        Placed by tblastn, then adjusted
+      </span>
       <span>{sw("c-l")} Needs review</span>
       <span>{sw("c-n")} No hit</span>
       <span>{sw("c-q")} Not comparable</span>
@@ -327,6 +346,12 @@ export function MatrixLegend() {
           <path d="M4,0h8v8z" fill="var(--signal)" />
         </svg>{" "}
         Much shorter than the reference gene
+      </span>
+      <span>
+        <b className="mono">fs</b> Frameshift suspected
+      </span>
+      <span>
+        <b className="mono">stop</b> Early stop codon
       </span>
       <span>+n · genes not in the reference</span>
     </div>

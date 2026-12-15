@@ -165,7 +165,7 @@ function TopBar({ mode, onGuide, go }: { mode: string; onGuide: () => void; go: 
         ViraLift
       </a>
       {tab("run", "run", "Run pipeline")}
-      {tab("crawler", "crawler", "Data crawler")}
+      {tab("crawler", "crawler", "Sequence crawler")}
       {tab("alias", "aliases", "Alias manager")}
       {tab("settings", "settings", "Settings")}
       <div className="right">

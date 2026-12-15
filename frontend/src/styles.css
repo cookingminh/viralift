@@ -126,6 +126,12 @@ textarea.ta { font: 13px Inter, sans-serif; border: 2px solid var(--ink); paddin
 .seg button { font: 600 12.5px Inter, sans-serif; min-height: 30px; padding: 0 12px; border: 0; background: var(--paper); color: var(--ink); cursor: pointer; }
 .seg button + button { border-left: 2px solid var(--ink); }
 .seg .on { background: var(--ink); color: var(--paper); }
+.seg.fill { display: flex; flex-wrap: nowrap; }
+.seg.fill button { flex: 1 1 0; min-width: 0; }
+/* full width, each option as wide as its label plus an equal share; when the
+   options wrap, every one keeps its own frame (borders overlap by 2px) */
+.seg.fill.grow { flex-wrap: wrap; border: 0; padding: 0 2px 2px 0; }
+.seg.fill.grow button { flex: 1 1 auto; padding: 0 14px; border: 2px solid var(--ink); margin: 0 -2px -2px 0; }
 .seg button:disabled { color: var(--lift); cursor: not-allowed; }
 .tg { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; cursor: pointer; background: none; border: 0; padding: 0; color: inherit; text-align: left; }
 .tg i { flex: 0 0 36px; height: 20px; border-radius: 10px; background: var(--mute); position: relative; margin-top: 2px; transition: background .12s; }
@@ -283,6 +289,8 @@ details[open] > summary::before { content: "− "; }
 .mx-stat.o { fill: var(--signal-text); font-weight: 600; }
 .mx-extra { fill: var(--grey); font-size: 11px; font-weight: 600; }
 .mx-from { fill: var(--paper); font-size: 9px; font-weight: 700; }
+.mx-vflag { fill: var(--ink); font: 700 9px 'JetBrains Mono', monospace; }
+.mx-vflag.on { fill: var(--paper); }
 .mx-cell:hover rect:first-child { stroke: var(--ink); stroke-width: 1.5; }
 .c-d { fill: var(--cell); }
 .c-t { fill: var(--lift-map); }
@@ -572,7 +580,64 @@ table.lean td, table.lean th { padding-top: 6px; padding-bottom: 6px; }
 .xs-out { font-weight: 600; color: var(--signal-text); }
 /* Results · matrix and record side by side on wide windows */
 .res-stack { display: flex; flex-direction: column; gap: 28px; }
-.res-split { display: grid; grid-template-columns: minmax(560px, 1fr) minmax(580px, 1.2fr); gap: 24px; align-items: start; }
+.res-split { display: grid; grid-template-columns: minmax(480px, 2fr) minmax(580px, 3fr); gap: 24px; align-items: start; }
 .res-split > .res-left { position: sticky; top: 64px; }
 .res-split > .res-right { min-width: 0; }
 .wrap:has(.res-split) { max-width: 1840px; }
+
+/* Gene panel (Record ③): facts left, evidence tabs right */
+.gene-cols { display: grid; grid-template-columns: minmax(300px, 0.7fr) minmax(0, 1.3fr); gap: 20px 56px; align-items: start; }
+.gene-stat { display: grid; grid-template-columns: 72px 74px minmax(0, 1fr); gap: 10px; align-items: center; }
+.gene-stat .big { font-size: 19px; }
+/* the divider sits in the middle of the gap */
+.gene-cols > .col:first-child { padding-right: 28px; margin-right: -28px; border-right: 1px solid var(--rule); }
+@media (max-width: 1000px) {
+  .gene-cols { grid-template-columns: minmax(0, 1fr); }
+  .gene-cols > .col:first-child { padding-right: 0; margin-right: 0; border-right: 0; }
+}
+table.gene-facts { border-top: 2px solid var(--ink); }
+table.gene-facts th { font-weight: 600; width: 26%; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); }
+table.gene-facts td.s { text-align: right; white-space: nowrap; }
+table.gene-facts td.mono { white-space: nowrap; }
+table.gene-facts th { width: 22%; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-size: 12px; padding: 2px 8px; background: var(--paper); color: var(--ink); }
+.chip.bad { background: var(--signal-wash); color: var(--signal-text); font-weight: 600; }
+.tabs.sm { gap: 20px; }
+.tabs.sm button { font-size: 13.5px; padding: 6px 0; display: inline-flex; align-items: center; gap: 6px; }
+.tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--signal); display: inline-block; }
+.ptrack { display: flex; flex-direction: column; gap: 4px; }
+.ptrack-line { position: relative; height: 22px; margin-top: 16px; }
+.ptrack-line::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 4px; background: var(--mute); }
+.ptrack-lost { position: absolute; top: 8px; height: 6px; box-sizing: border-box; border: 1px dashed var(--grey); background: var(--panel); }
+.ptrack-lost.o { border-color: var(--signal); }
+.ptrack-tick { position: absolute; top: 4px; width: 2px; height: 14px; margin-left: -1px; background: var(--ink); }
+.ptrack-tick.indel { background: var(--grey); height: 18px; top: 2px; }
+.ptrack-tick.serious { background: var(--signal); width: 3px; height: 22px; top: 0; }
+.ptrack-label { position: absolute; top: -17px; font: 600 11px 'JetBrains Mono', monospace; color: var(--signal-text); white-space: nowrap; }
+.ptrack-axis { display: flex; justify-content: space-between; font: 500 11px 'JetBrains Mono', monospace; color: var(--grey); }
+
+/* Record: why this reference (closed line, details table) */
+.why { gap: 12px; }
+.why-line { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.why-ref { display: inline-flex; align-items: baseline; gap: 8px; }
+.why-ref b { font: 800 20px/1 'Inter Tight', sans-serif; }
+.why-ref .mono { font-size: 13px; }
+.why-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border: 1.5px solid var(--signal); color: var(--signal-text); }
+.why-toggle { margin-left: auto; }
+table.why-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.why-table th, .why-table td { padding: 8px 12px; border-bottom: 1px solid var(--hair); text-align: right; white-space: nowrap; }
+.why-table thead th { font-size: 12.5px; font-weight: 600; vertical-align: bottom; border-bottom: 2px solid var(--ink); }
+.why-table .ref { text-align: left; padding-left: 10px; width: 1%; }
+.why-refcell { display: inline-flex; align-items: center; gap: 10px; font-weight: 400; }
+.why-refcell b { font: 800 16px/1 'Inter Tight', sans-serif; }
+.why-refcell .mono { font-size: 12px; color: var(--grey); }
+.why-refcell .pill { font-size: 10.5px; padding: 0 6px; }
+.why-table .sep { border-right: 1px solid var(--rule); }
+.why-table tr.group th { border-bottom: 0; padding-bottom: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--grey); text-align: right; }
+.why-table td { font-family: 'JetBrains Mono', monospace; }
+.why-table tr.on th, .why-table tr.on td { background: var(--paper); }
+.why-table tr.on .mono { color: var(--ink); }
+.why-table td.best { font-weight: 700; }
+.why-table td.other { font-weight: 700; color: var(--signal-text); }
+.why-table td.dim { color: var(--grey); }

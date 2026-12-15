@@ -1,4 +1,4 @@
-// Settings: NCBI (Data crawler), the optional LLM alias review, updates and
+// Settings: NCBI (Sequence crawler), the optional LLM alias review, updates and
 // where ViraLift keeps its files. Text fields save when they lose focus; an
 // API key is saved with the button next to it.
 import { ReactNode, useEffect, useRef, useState } from "react";
@@ -212,7 +212,7 @@ function Ncbi({ view, save }: { view: SettingsView; save: (b: Record<string, unk
       title="NCBI"
       desc={
         <>
-          Used by the Data crawler. An API key allows faster downloads:{" "}
+          Used by the Sequence crawler. An API key allows faster downloads:{" "}
           <a href="https://account.ncbi.nlm.nih.gov/settings/" target="_blank" rel="noreferrer">
             create one
           </a>

@@ -1,6 +1,6 @@
 # ViraLift Pipeline Runner Guide
 
-> Navigation: [README](README.md) · **Pipeline Runner** · [Data Crawler](DATA_CRAWLER_GUIDE.md) · [Alias Manager](ALIAS_MANAGER_GUIDE.md)
+> Navigation: [README](README.md) · **Pipeline Runner** · [Sequence Crawler](DATA_CRAWLER_GUIDE.md) · [Alias Manager](ALIAS_MANAGER_GUIDE.md)
 
 This document explains ViraLift's main processing stage: from the moment the user feeds a reference + query GenBank into the tool until it returns the TSV/FASTA output.
 

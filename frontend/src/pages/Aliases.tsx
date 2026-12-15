@@ -4,7 +4,7 @@ import { api, download, fmt } from "../api";
 import { useAppInfo, useChrome } from "../App";
 import { openFeedback } from "../Feedback";
 import { lanes } from "../maps";
-import { Check, Dialog, Seg, Spinner, useAction, useToast } from "../ui";
+import { Check, Dialog, Drop, Seg, Spinner, useAction, useToast } from "../ui";
 
 type Tab = "aliases" | "references" | "keywords" | "excluded" | "settings";
 
@@ -491,7 +491,7 @@ function AliasesTab({ detail, edit, busy }: { detail: any; edit: (op: string, b?
               {ticked.size > 0 && (
                 <div className="bulk">
                   <b>{ticked.size} selected</b>
-                  <button className="btn sm" onClick={() => remove(tickedNames)} disabled={!!busy}>
+                  <button className="btn sm e" onClick={() => remove(tickedNames)} disabled={!!busy}>
                     Remove
                   </button>
                   <select className="inp sm" aria-label="Move to gene" value={target} onChange={(e) => setTarget(e.target.value)} style={{ width: 150 }}>
@@ -607,10 +607,6 @@ function ReferencesTab({ detail, edit, onDetail, setViruses }: { detail: any; ed
     <section className="sec">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <h2 className="h2">Reference genomes</h2>
-        <label className="btn" style={{ cursor: "pointer" }}>
-          {busy ? <Spinner /> : null} Upload GenBank
-          <input type="file" hidden accept=".gb,.gbk,.genbank,.gbff" onChange={(e) => e.target.files?.[0] && upload([e.target.files[0]])} />
-        </label>
       </div>
       {detail.references.length ? (
         <table className="mx tl">
@@ -649,9 +645,16 @@ function ReferencesTab({ detail, edit, onDetail, setViruses }: { detail: any; ed
           </tbody>
         </table>
       ) : (
-        <p className="s">No saved references. References used in a run are saved here.</p>
+        <p className="s" style={{ margin: 0 }}>No saved references yet. References used in a run are saved here.</p>
       )}
-      <p className="s">The default is used for new {detail.virus} runs.</p>
+      <Drop
+        compact={detail.references.length > 0}
+        title={detail.references.length ? "Add a reference" : "Drop a GenBank file here, or browse"}
+        hint={detail.references.length ? "Drop a file or browse" : ".gb / .gbk · one annotated genome"}
+        onFiles={upload}
+        busy={!!busy}
+      />
+      <p className="s" style={{ margin: 0 }}>The default is used for new {detail.virus} runs.</p>
     </section>
   );
 }
@@ -716,7 +719,7 @@ function NameList(props: {
       {ticked.size > 0 && (
         <div className="bulk">
           <b>{ticked.size} selected</b>
-          <button className="btn sm" disabled={!!busy} onClick={() => remove([...ticked])}>
+          <button className="btn sm e" disabled={!!busy} onClick={() => remove([...ticked])}>
             Remove
           </button>
           <button className="btn g" onClick={() => setTicked(new Set())}>

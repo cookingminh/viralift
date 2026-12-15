@@ -365,29 +365,29 @@ export function RecordMap(props: {
         <clipPath id={`${hx}-clip`}>
           <rect x={x0} y={0} width={x1 - x0} height={H} />
         </clipPath>
-        <text x={4} y={ref0 + 11} fontSize={11.5} fontWeight={700} fill={C.ink}>
+        <text x={4} y={ref0 + 12} fontSize={13} fontWeight={700} fill={C.ink}>
           Reference
         </text>
-        <text x={4} y={ref0 + 25} fontSize={10} fill={C.grey}>
-          {props.refLabel.length > 14 ? props.refLabel.slice(0, 13) + "…" : props.refLabel}
+        <text x={4} y={ref0 + 28} fontSize={11.5} fill={C.grey}>
+          {props.refLabel.length > 12 ? props.refLabel.slice(0, 11) + "…" : props.refLabel}
         </text>
-        <text x={4} y={q0 + 11} fontSize={11.5} fontWeight={700} fill={C.ink}>
+        <text x={4} y={q0 + 12} fontSize={13} fontWeight={700} fill={C.ink}>
           Record
         </text>
-        <text x={4} y={q0 + 25} fontSize={10} fill={C.grey}>
-          {props.recordId.length > 14 ? props.recordId.slice(0, 13) + "…" : props.recordId}
+        <text x={4} y={q0 + 28} fontSize={11.5} fill={C.grey}>
+          {props.recordId.length > 12 ? props.recordId.slice(0, 11) + "…" : props.recordId}
         </text>
         {raw && (
-          <text x={4} y={rawY + 7} fontSize={10} fill={C.grey}>
+          <text x={4} y={rawY + 7} fontSize={11.5} fill={C.grey}>
             raw hit
           </text>
         )}
         {[0, 1, 2].map((l) => (
           <g key={l}>
-            <text x={x0 - 6} y={ref0 + l * (laneH + gap) + 12} textAnchor="end" fontSize={9.5} fill={C.grey}>
+            <text x={x0 - 6} y={ref0 + l * (laneH + gap) + 13} textAnchor="end" fontSize={11} fill={C.grey}>
               +{l + 1}
             </text>
-            <text x={x0 - 6} y={q0 + l * (laneH + gap) + 12} textAnchor="end" fontSize={9.5} fill={C.grey}>
+            <text x={x0 - 6} y={q0 + l * (laneH + gap) + 13} textAnchor="end" fontSize={11} fill={C.grey}>
               +{l + 1}
             </text>
           </g>

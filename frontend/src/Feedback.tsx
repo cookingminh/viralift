@@ -179,6 +179,7 @@ function FeedbackDialog({ draft, shot, onClose }: { draft: Draft; shot: string |
       >
         <h2 className="h2">Send feedback</h2>
         <Seg<Kind>
+          fill
           label="Kind of feedback"
           value={type}
           onChange={setType}
@@ -251,7 +252,7 @@ function FeedbackDialog({ draft, shot, onClose }: { draft: Draft; shot: string |
         </p>
         {error && <p className="o-text" style={{ margin: 0, fontSize: 13 }}>{error}</p>}
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn p" onClick={send} disabled={busy}>
+          <button className="btn a" onClick={send} disabled={busy}>
             {busy ? <Spinner /> : null} Send
           </button>
           <button className="btn" onClick={onClose} disabled={busy}>

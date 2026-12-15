@@ -8,9 +8,11 @@ export function Seg<T extends string>(props: {
   onChange: (v: T) => void;
   label?: string;
   style?: React.CSSProperties;
+  /** Fill the width, every option the same size. */
+  fill?: boolean;
 }) {
   return (
-    <div className="seg" role="group" aria-label={props.label} style={props.style}>
+    <div className={`seg${props.fill ? " fill" : ""}`} role="group" aria-label={props.label} style={props.style}>
       {props.options.map((o) => (
         <button
           key={o.value}

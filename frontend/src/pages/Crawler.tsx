@@ -1,4 +1,4 @@
-// Data crawler (C12)
+// Sequence crawler (C12)
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, download, fmt, waitJob, type Job } from "../api";
 import { useChrome } from "../App";
@@ -113,7 +113,7 @@ export function Crawler({ go }: { go: (p: string) => void }) {
   return (
     <main className="wrap">
       <header className="col" style={{ gap: 6 }}>
-        <div className="kick">Data crawler</div>
+        <div className="kick">Sequence crawler</div>
         <h1 className="h1">Fetch genomes from NCBI</h1>
       </header>
 

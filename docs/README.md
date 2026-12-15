@@ -2,7 +2,7 @@
 
 Thư mục này chứa **ghi chú nội bộ** phục vụ bài báo Q1 và việc validation. Viết bằng tiếng Việt, dành cho nhóm phát triển — **không phải** hướng dẫn sử dụng.
 
-> Hướng dẫn sử dụng sản phẩm (tiếng Anh) nằm ở thư mục gốc repo: [README](../README.md), [Data Crawler](../DATA_CRAWLER_GUIDE.md), [Pipeline Runner](../PIPELINE_RUNNER_GUIDE.md), [Alias Manager](../ALIAS_MANAGER_GUIDE.md), [Codebase Guide](../CODEBASE_GUIDE.md).
+> Hướng dẫn sử dụng sản phẩm (tiếng Anh) nằm ở thư mục gốc repo: [README](../README.md), [Sequence Crawler](../DATA_CRAWLER_GUIDE.md), [Pipeline Runner](../PIPELINE_RUNNER_GUIDE.md), [Alias Manager](../ALIAS_MANAGER_GUIDE.md), [Codebase Guide](../CODEBASE_GUIDE.md).
 
 ## Bài báo (paper)
 

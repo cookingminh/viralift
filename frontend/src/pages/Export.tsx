@@ -80,6 +80,20 @@ export function Export({ run, go }: { run: RunState; go: (p: string) => void }) 
       </section>
 
       <section className="sec">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <h2 className="h2">Variants vs reference (TSV)</h2>
+            <p className="s" style={{ margin: "4px 0 0" }}>
+              One row per protein difference: substitutions, insertions, deletions, early stops, frameshifts.
+            </p>
+          </div>
+          <button className="btn" onClick={() => download(`/runs/${run.id}/export/variants`)}>
+            Variants TSV
+          </button>
+        </div>
+      </section>
+
+      <section className="sec">
         <h2 className="h2">Sequences (FASTA)</h2>
         <div className="row" style={{ gap: "40px 48px" }}>
           <div className="col" style={{ flex: "1 1 480px", gap: 24 }}>

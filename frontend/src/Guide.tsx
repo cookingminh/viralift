@@ -52,11 +52,11 @@ const PAGE: Record<string, { title: string; body: string[] }> = {
       "Sequence names are built from record metadata and remembered for next time.",
     ],
   },
-  crawler: { title: "Data crawler", body: ["Download genomes from NCBI, split them by virus and send one file to Run pipeline. The NCBI email is set in Settings."] },
+  crawler: { title: "Sequence crawler", body: ["Download genomes from NCBI, split them by virus and send one file to Run pipeline. The NCBI email is set in Settings."] },
   settings: {
     title: "Settings",
     body: [
-      "NCBI: email (required) and API key (optional), used by the Data crawler.",
+      "NCBI: email (required) and API key (optional), used by the Sequence crawler.",
       "LLM alias review: needs an OpenAI API key. Only uncertain names are sent.",
       "Test checks a key, typed or saved. Text fields save when you leave them.",
       "API keys are stored locally, readable only by your user account.",

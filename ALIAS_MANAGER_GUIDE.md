@@ -1,6 +1,6 @@
 # ViraLift Alias Manager Guide
 
-> Navigation: [README](README.md) · [Pipeline Runner](PIPELINE_RUNNER_GUIDE.md) · [Data Crawler](DATA_CRAWLER_GUIDE.md) · **Alias Manager**
+> Navigation: [README](README.md) · [Pipeline Runner](PIPELINE_RUNNER_GUIDE.md) · [Sequence Crawler](DATA_CRAWLER_GUIDE.md) · **Alias Manager**
 
 This document explains the Alias Manager module: what it is for, when to use it, and how to read/edit the alias map for a new virus or one that already has a config.
 
