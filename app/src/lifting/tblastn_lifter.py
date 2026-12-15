@@ -33,6 +33,7 @@ from Bio.Blast import NCBIXML
 from Bio.SeqRecord import SeqRecord
 
 from app.src.lifting.validator import (
+    STOP_CODONS,
     validate_cds_boundaries,
     rescue_start_codon,
     rescue_stop_codon,
@@ -88,6 +89,47 @@ def ref_starts_with_atg(feature: Dict, ref_record: SeqRecord) -> bool:
     if feature.get("strand", "+") == "-":
         nuc = nuc.reverse_complement()
     return str(nuc[:3]).upper() == "ATG"
+
+
+def ref_ends_with_stop(feature: Dict, ref_record: SeqRecord) -> bool:
+    """Does the reference feature's own CDS end with a stop codon?
+
+    False for features the reference annotates without one (a partial CDS, or a
+    product that ends where a frameshift or cleavage takes over). The record's
+    copy then is not required to end with a stop either: the lifter keeps the
+    homology-derived end. The mirror of ref_starts_with_atg; generic, no gene or
+    virus name is referenced.
+    """
+    start, end = feature["start"] - 1, feature["end"]
+    nuc = ref_record.seq[start:end]
+    if feature.get("strand", "+") == "-":
+        nuc = nuc.reverse_complement()
+    return len(nuc) >= 3 and str(nuc[-3:]).upper() in STOP_CODONS
+
+
+def first_stop_downstream(query_record: SeqRecord, q_start: int, q_end: int, strand: str) -> Optional[int]:
+    """Where the first in-frame stop codon ends, reading from the gene's start
+    to the end of the record (genome coordinate, 1-based), or None if the frame
+    runs off the record without one.
+
+    Diagnostic only, for a gene whose end has no stop: a stop far past the
+    reference-implied end points to a frameshift (an indel) in the record.
+    """
+    seq = query_record.seq
+    if strand == "+":
+        nuc = seq[q_start - 1:]
+    else:
+        nuc = seq[:q_end].reverse_complement()
+    usable = len(nuc) - len(nuc) % 3
+    try:
+        protein = str(nuc[:usable].translate(table=1))
+    except Exception:
+        return None
+    i = protein.find("*")
+    if i < 0:
+        return None
+    length = (i + 1) * 3
+    return q_start + length - 1 if strand == "+" else q_end - length + 1
 
 
 def translate_feature(feature: Dict, ref_record: SeqRecord) -> Optional[str]:
@@ -501,6 +543,7 @@ def _build_lifted_from_hsps(
     rescue_window: int,
     validate_codons: bool,
     ref_has_atg_start: bool = True,
+    ref_has_stop: bool = True,
 ) -> LiftedFeature:
     """
     Build a LiftedFeature from already-computed HSPs.
@@ -545,7 +588,11 @@ def _build_lifted_from_hsps(
     c_term_extension = 0
     stop_rescue_offset_bp = None
 
-    if validate_codons and q_end is not None:
+    if validate_codons and q_end is not None and not ref_has_stop:
+        # The reference gene has no stop codon: keep the homology-derived end
+        # (no stop rescue, no +3 for a stop the reference does not have).
+        pass
+    elif validate_codons and q_end is not None:
         rescued_stop = rescue_stop_codon(
             query_record,
             q_start,
@@ -642,6 +689,22 @@ def _build_lifted_from_hsps(
             has_start_codon=validation["has_start_codon"],
             has_stop_codon=validation["has_stop_codon"],
             in_frame=validation["in_frame"],
+            identity=round(identity * 100, 1),
+            score=round(score, 1),
+        )
+
+    if not ref_has_stop and validation["has_start_codon"] and validation["in_frame"] and not validation["has_internal_stop"]:
+        # The reference gene itself ends without a stop codon, so the record's copy is not
+        # held to one (mirror of the no-start rule above). Start, frame and no internal
+        # stop are still required. Generic: triggered only by the reference annotation.
+        return LiftedFeature(
+            **base,
+            query_start=q_start, query_end=q_end,
+            sequence=seq_str, coverage=round(coverage, 4),
+            status="ok" if validation["has_stop_codon"] else "ok_no_stop_codon",
+            has_start_codon=True,
+            has_stop_codon=validation["has_stop_codon"],
+            in_frame=True,
             identity=round(identity * 100, 1),
             score=round(score, 1),
         )
@@ -750,6 +813,10 @@ def _build_lifted_from_hsps(
                 query_start=new_start, query_end=new_end,
                 sequence=new_seq, coverage=round(coverage, 4),
                 status=status,
+                first_stop_end=(
+                    first_stop_downstream(query_record, new_start, new_end, strand)
+                    if status == "invalid_boundaries" and not revalidation["has_stop_codon"] else None
+                ),
                 has_start_codon=True,
                 has_stop_codon=revalidation["has_stop_codon"],
                 in_frame=revalidation["in_frame"],
@@ -765,6 +832,10 @@ def _build_lifted_from_hsps(
         query_start=q_start, query_end=q_end,
         sequence=seq_str, coverage=round(coverage, 4),
         status="invalid_boundaries",
+        first_stop_end=(
+            first_stop_downstream(query_record, q_start, q_end, strand)
+            if validation["has_start_codon"] and not validation["has_stop_codon"] else None
+        ),
         has_start_codon=validation["has_start_codon"],
         has_stop_codon=validation["has_stop_codon"],
         in_frame=validation["in_frame"],
@@ -901,6 +972,7 @@ def lift_all_tblastn(
             rescue_window=rescue_window,
             validate_codons=validate_codons,
             ref_has_atg_start=ref_starts_with_atg(feature, ref_record),
+            ref_has_stop=ref_ends_with_stop(feature, ref_record),
         ))
 
     # Post-process: recover features that failed to lift (e.g. peptides too short for

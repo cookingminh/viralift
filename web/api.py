@@ -289,6 +289,11 @@ def get_gene(run_id: str, record_id: str, gene: str) -> Dict[str, Any]:
     return results.gene_view(_run(run_id), record_id, gene)
 
 
+@app.get("/api/runs/{run_id}/records/{record_id}/genes/{gene}/variants")
+def get_variants(run_id: str, record_id: str, gene: str) -> Dict[str, Any]:
+    return results.variants_view(_run(run_id), record_id, gene)
+
+
 @app.post("/api/runs/{run_id}/records/{record_id}/genes/{gene}/{action}")
 def gene_action(run_id: str, record_id: str, gene: str, action: str) -> Dict[str, Any]:
     run = _run(run_id)
@@ -323,6 +328,12 @@ def tsv(run_id: str, names: str = "display") -> Response:
     raw = names == "raw"
     return _download(results.results_tsv(_run(run_id), raw), "viralift_raw.tsv" if raw else "viralift_canonical.tsv",
                      "text/tab-separated-values")
+
+
+@app.get("/api/runs/{run_id}/export/variants")
+def variants(run_id: str) -> Response:
+    text, _ = results.variants_tsv(_run(run_id))
+    return _download(text, "viralift_variants.tsv", "text/tab-separated-values")
 
 
 @app.get("/api/runs/{run_id}/export/left-out")
@@ -387,7 +398,7 @@ def alias_config_file(virus: str) -> FileResponse:
     return FileResponse(path, filename=path.name, media_type="application/json")
 
 
-# ── data crawler ─────────────────────────────────────────────────────────
+# ── sequence crawler ─────────────────────────────────────────────────────────
 
 @app.get("/api/crawler")
 def crawler() -> Dict[str, Any]:
@@ -438,6 +449,10 @@ if (FRONTEND_DIST / "index.html").exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
+        if path == "api" or path.startswith("api/"):
+            # an API path this backend does not have (e.g. a newer UI against an
+            # older backend): a JSON 404, not the page
+            raise HTTPException(404, "This backend does not know this request. Restart it (python -m web).")
         target = (FRONTEND_DIST / path).resolve()
         if path and target.is_file() and FRONTEND_DIST.resolve() in target.parents:
             return FileResponse(target, headers=NO_CACHE)

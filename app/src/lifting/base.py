@@ -10,6 +10,7 @@ TBLASTN_STATUSES = (
     "ok_rescued",
     "ok_extrapolated",
     "ok_no_start_codon",
+    "ok_no_stop_codon",
     "ok_gap_filled",
     "invalid_boundaries",
     "low_coverage",
@@ -37,6 +38,7 @@ STATUS_META = {
     "ok_rescued": {"label": "OK (rescued)", "category": "pass", "is_pass": True},
     "ok_extrapolated": {"label": "OK (extrapolated)", "category": "pass", "is_pass": True},
     "ok_no_start_codon": {"label": "OK (frameshift / no start codon)", "category": "pass", "is_pass": True},
+    "ok_no_stop_codon": {"label": "OK (no stop codon, as in the reference)", "category": "pass", "is_pass": True},
     "ok_gap_filled": {"label": "OK (gap-filled from neighbors)", "category": "pass", "is_pass": True},
     "invalid_boundaries": {"label": "Invalid boundaries", "category": "review", "is_pass": False},
     "low_coverage": {"label": "Low coverage", "category": "review", "is_pass": False},
@@ -95,6 +97,9 @@ class LiftedFeature:
     raw_start: Optional[int] = None
     raw_end: Optional[int] = None
     n_term_missing_aa: Optional[int] = None
+    # invalid_boundaries with no stop at the end: where the first in-frame stop
+    # downstream of the start ends (None if the frame runs off the record).
+    first_stop_end: Optional[int] = None
 
     # Extra engine-specific info
     identity: Optional[float] = None     # tblastn: % identity of best HSP
@@ -135,6 +140,7 @@ class LiftedFeature:
             "raw_start": self.raw_start,
             "raw_end": self.raw_end,
             "n_term_missing_aa": self.n_term_missing_aa,
+            "first_stop_end": self.first_stop_end,
             "identity": self.identity,
             "score": self.score,
         }

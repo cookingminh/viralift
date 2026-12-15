@@ -34,6 +34,7 @@ app/src/
 │   ├── ref_loader.py           orchestrate reference preparation
 │   ├── multi_ref.py            several references: fit, choosing a record's reference, genes from the others (docs/MULTI_REFERENCE.md)
 │   ├── reference_compare.py    how two references differ, gene by gene (identity, boundaries, genes only one has)
+│   ├── variants.py             protein differences of a gene vs its reference (substitutions, indels, early stops, frameshifts)
 │   └── direct_extractor.py     extract + rename annotated features (no alignment)
 ├── alias/
 │   ├── alias_registry.py       auto-detect the right alias config for a virus
@@ -335,6 +336,12 @@ rescue_start_codon(record, ...)    → scan ±N bp around lifted start and choos
 
 tblastn aligns protein sequence, so the stop codon is not included in the HSP end coordinate — `rescue_stop_codon` always runs to extend the end to the actual stop. It scores stop candidates by in-frame status and, when reference length is available, CDS length closeness to the reference. If the start codon is also missing, `rescue_start_codon` scans a window (default ±200 bp) around the lifted start and prefers ATG candidates that preserve frame and reference-like length.
 
+The codon checks follow the reference gene, never a gene or virus name:
+
+- **No start in the reference** (`ref_starts_with_atg` is False, e.g. a −1 frameshift product such as PRRSV ORF1b): no ATG is hunted; the start follows the alignment and the gene passes as `ok_no_start_codon`.
+- **No stop in the reference** (`ref_ends_with_stop` is False, e.g. a partial CDS): no stop rescue and no +3; the end follows the alignment and the gene passes as `ok_no_stop_codon`. Start, frame and "no stop inside" are still required.
+- **Stop missing in the record although the reference has one** (`invalid_boundaries`): `first_stop_downstream` records where the reading frame does stop (`first_stop_end`). A stop far past the reference-implied end means an insertion or deletion has shifted the frame (e.g. PEDV ON075821.1: a 28-nt duplication just before the ORF1a stop; the first in-frame stop is 8 kb downstream). The Record view states this under Checks.
+
 ---
 
 ### Step 8 — Output
@@ -368,6 +375,23 @@ rescue_offset   # bp offset used to fix start codon (or None)
 
 ---
 
+### Step 9 — Variants vs reference (after the run)
+
+**`features/variants.py`** (used by the web app's Record view and the variants TSV)
+
+For every placed gene, the record's protein (`translate(lf.sequence)`, internal stops kept as `*`) is aligned end to end with the reference protein (global, BLOSUM62, BLAST gap costs, **free end gaps**). The alignment gives:
+
+| Kind | Meaning | Label |
+|---|---|---|
+| `substitution` | one residue differs | `D614G` |
+| `insertion` / `deletion` | in-frame indel inside the gene | `55_56insGT`, `120_122del` |
+| `stop_gained` | a stop codon inside the gene | `Q300*` |
+| `starts_late` / `ends_early` | the record's gene is shorter at an end (partial, or an early stop at the end) | — |
+| `starts_early` / `ends_late` | the record's gene is longer at an end | — |
+| `frameshift` | from the boundary checks: `invalid_boundaries`, start OK, no stop, and the first in-frame stop (`first_stop_end`) is ≥ 30 nt past the reference-implied end (or none). The garbled tail after the last run of 5 identical residues is dropped from the list. | `L4110fs` |
+
+Positions are on the reference protein. Everything is relative to the chosen reference, and a difference can be a real mutation or a sequencing error: the module reports, it does not judge. The matrix shows two cheap flags without aligning anything (`web/results.py: variant_flag`): `fs` (frameshift suspected) and `stop` (much shorter than the reference gene and ends at a stop codon).
+
 ## Status Codes
 
 ### tblastn path
@@ -376,6 +400,8 @@ rescue_offset   # bp offset used to fix start codon (or None)
 |---|---|
 | `ok` | Valid ATG start + in-frame stop codon |
 | `ok_rescued` | Start/stop boundary was adjusted and the CDS passes start/stop/frame checks |
+| `ok_no_start_codon` | The reference gene has no ATG start; the start follows the alignment |
+| `ok_no_stop_codon` | The reference gene has no stop codon; the end follows the alignment |
 | `invalid_boundaries` | Lifted but could not pass start codon, stop codon, or reading-frame checks |
 | `low_coverage` | tblastn hit found but protein coverage below threshold |
 | `no_hit` | tblastn returned no alignment for this gene |

@@ -20,11 +20,12 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from app.src.features.multi_ref import (
     FAR_IDENTITY_PCT, LONG_PROTEIN_AA, MIN_LEAN_POINTS, MIN_LEAN_RESIDUES, SWITCH_MARGIN, letter, summarize_choices, tag,
 )
+from app.src.features.variants import ends_with_stop, frameshift_suspected, gene_variants
 from app.src.io.result_writer import summarize_counts
 from app.src.io.run_logger import log_error
 from app.src.lifting.base import PASS_STATUSES, STATUS_META, LiftedFeature
 from app.src.lifting.gene_presence import NOT_IN_SEQUENCE, missing_genes_outside_record, nothing_located
-from app.src.lifting.tblastn_lifter import process_one_query_record
+from app.src.lifting.tblastn_lifter import process_one_query_record, translate_feature
 from app.src.pipeline import PipelineConfig, run_pipeline, run_pipeline_multi
 from Bio.Seq import Seq
 from ui.fasta_names import FIELDS, PRESETS, build_header, load_settings, make_unique, record_metadata, save_settings, valid_settings
@@ -33,7 +34,7 @@ from web.core import Run, effective_lookup, log_complete, log_start, next_run_nu
 Results = List[Tuple[str, List[LiftedFeature]]]
 
 REVIEW_STATUSES = {s for s, m in STATUS_META.items() if m.get("category") == "review"}
-ADJUSTED = {"ok_rescued", "ok_extrapolated", "ok_no_start_codon", "ok_gap_filled"}
+ADJUSTED = {"ok_rescued", "ok_extrapolated", "ok_no_start_codon", "ok_no_stop_codon", "ok_gap_filled"}
 FAILED = {"no_hit", "translation_fail"}
 NOT_COMPARABLE = {"not_in_reference", "excluded_name"}
 MANUALLY_APPROVABLE = {"invalid_boundaries", "low_coverage", "low_identity", "low_coverage_and_identity", "overlong_annotation"}
@@ -66,6 +67,17 @@ SHORT_FRACTION = 0.8
 
 def placed_by_tblastn(lf: LiftedFeature) -> bool:
     return lf.method == "tblastn" and lf.query_start is not None and lf.query_end is not None
+
+
+def variant_flag(lf: LiftedFeature) -> Optional[str]:
+    """Quick flags for the matrix, without aligning anything: "fs" a frameshift
+    is suspected, "stop" the gene ends at a stop codon well before the
+    reference gene does (an early stop)."""
+    if frameshift_suspected(lf):
+        return "fs"
+    if is_much_shorter(lf) and ends_with_stop(lf.sequence):
+        return "stop"
+    return None
 
 
 def is_much_shorter(lf: LiftedFeature, fraction: float = SHORT_FRACTION) -> bool:
@@ -406,6 +418,8 @@ def results_view(run: Run) -> Dict[str, Any]:
     check_counts: Counter = Counter()
     checked = replaced = 0
     partial_records = 0
+    variant_genes: Counter = Counter()
+    variant_records: Dict[str, set] = {"fs": set(), "stop": set()}
     order = {rid: i for i, (rid, _) in enumerate(display)}
     for rid, features in display:
         record = run.record(rid)
@@ -424,7 +438,7 @@ def results_view(run: Run) -> Dict[str, Any]:
                 continue
             cells.append([mark(f), f.status, _pct(f.identity), _pct((f.coverage or 0) * 100 if f.coverage is not None else None),
                           letters.get(f.reference) if run.several and f.reference and f.reference != own_label else None,
-                          1 if placed_by_tblastn(f) else 0, 1 if is_much_shorter(f) else 0])
+                          1 if placed_by_tblastn(f) else 0, 1 if is_much_shorter(f) else 0, variant_flag(f)])
         extra = [f.name for f in features if f.name not in set(names)]
         for f in features:
             rows_total += 1
@@ -436,6 +450,10 @@ def results_view(run: Run) -> Dict[str, Any]:
                 check_counts[f.annotation_check] += 1
                 replaced += f.annotation is not None
             gene_total[f.name] += 1
+            flag = variant_flag(f)
+            if flag:
+                variant_genes[flag] += 1
+                variant_records[flag].add(rid)
             if f.status in PASS_STATUSES:
                 passing += 1
                 gene_pass[f.name] += 1
@@ -491,6 +509,7 @@ def results_view(run: Run) -> Dict[str, Any]:
             "check_counts": dict(check_counts),
             "replaced": replaced,
             "summary": summary,
+            "variants": {k: {"genes": variant_genes[k], "records": len(variant_records[k])} for k in ("fs", "stop")},
         },
         "per_gene": per_gene,
         # so the page can count the same way over the records it shows
@@ -602,6 +621,7 @@ def feature_view(run: Run, record_id: str, lf: LiftedFeature, labels: Dict[str, 
         "rescue": _rescue_text(lf),
         "has_start": lf.has_start_codon, "has_stop": lf.has_stop_codon, "in_frame": lf.in_frame,
         "internal_stop": _internal_stop(lf.sequence),
+        "first_stop_end": lf.first_stop_end,
         "annotation_check": lf.annotation_check, "best_match": lf.best_match,
         "annotation": {"start": lf.annotation.query_start, "end": lf.annotation.query_end,
                        "identity": _pct(lf.annotation.identity)} if lf.annotation is not None else None,
@@ -721,6 +741,67 @@ def _protein(sequence: Optional[str], strand: str) -> Optional[str]:
         return str(seq.translate(table=1)).rstrip("*")
     except Exception:
         return None
+
+
+def _ref_protein(run: Run, lf: LiftedFeature) -> Optional[str]:
+    """The reference protein this gene was lifted or checked against."""
+    cache = run.__dict__.setdefault("_ref_proteins", {})
+    key = (lf.reference, lf.name)
+    if key not in cache:
+        if run.several and lf.reference:
+            ref = next((r for r in run.references if r.label == lf.reference), None)
+            record, features = (ref.record, ref.features) if ref is not None else (None, [])
+        else:
+            record, features = run.ref_record, run.ref_features
+        feature = next((f for f in features if f.get("name") == lf.name), None)
+        protein = translate_feature(feature, record) if feature is not None and record is not None else None
+        cache[key] = protein.rstrip("*") if protein else None
+    return cache[key]
+
+
+def _variants(run: Run, record_id: str, lf: LiftedFeature) -> Dict[str, Any]:
+    cache = run.__dict__.setdefault("_variants", {})
+    key = (record_id, lf.name, lf.reference, lf.query_start, lf.query_end, lf.status)
+    if key not in cache:
+        cache[key] = gene_variants(lf, _ref_protein(run, lf))
+    return cache[key]
+
+
+def variants_view(run: Run, record_id: str, name: str) -> Dict[str, Any]:
+    """Protein differences of one gene against its reference gene."""
+    lf = _find(run, record_id, name)
+    out = dict(_variants(run, record_id, lf))
+    letters = _letters(run)
+    out["reference"] = lf.reference or (run.ref_record.id if run.ref_record is not None else None)
+    out["letter"] = letters.get(lf.reference) if run.several and lf.reference else None
+    return out
+
+
+VARIANT_COLUMNS = ("record_id", "gene", "reference", "kind", "change", "ref_pos", "ref", "alt", "rec_pos", "record_nt", "note")
+
+
+def variants_tsv(run: Run) -> Tuple[str, int]:
+    """Every difference of every placed gene against its reference, one per row."""
+    _, display = views(run)
+    labels = label_map(run)
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter="\t", lineterminator="\n")
+    writer.writerow(VARIANT_COLUMNS)
+    rows = 0
+    for rid, features in display:
+        for lf in features:
+            if not lf.sequence or lf.status == NOT_IN_SEQUENCE:
+                continue
+            out = _variants(run, rid, lf)
+            for v in out["variants"]:
+                nt = None
+                if v.get("rec_pos") and lf.query_start and lf.query_end:
+                    offset = (v["rec_pos"] - 1) * 3
+                    nt = lf.query_start + offset if lf.strand != "-" else lf.query_end - offset
+                writer.writerow([rid, labels.get(lf.name, lf.name), lf.reference or run.ref_record.id, v["kind"], v["label"],
+                                 v["ref_pos"], v["ref"], v["alt"], v.get("rec_pos") or "", nt or "", v.get("note") or ""])
+                rows += 1
+    return buf.getvalue(), rows
 
 
 def gene_view(run: Run, record_id: str, name: str) -> Dict[str, Any]:
@@ -931,9 +1012,10 @@ def update_export(run: Run, body: Dict[str, Any]) -> None:
 
 
 def _accepted(settings: Dict[str, Any]) -> set:
-    # ok_no_start_codon is a pass: the engine only gives it when the reference
-    # gene itself has no ATG (a -1 frameshift product such as PRRSV ORF1b).
-    accepted = {"ok", "direct", "ok_no_start_codon"}
+    # ok_no_start_codon / ok_no_stop_codon are passes: the engine only gives
+    # them when the reference gene itself has no ATG (a -1 frameshift product
+    # such as PRRSV ORF1b) or no stop codon.
+    accepted = {"ok", "direct", "ok_no_start_codon", "ok_no_stop_codon"}
     if settings.get("include_rescued"):
         accepted.add("ok_rescued")
     if settings.get("include_extrapolated"):

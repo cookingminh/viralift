@@ -1,6 +1,6 @@
 # Validation-driven tool fixes (PRRSV case)
 
-Validation không chỉ đo accuracy — nó **chỉ ra lỗi tool cụ thể**, dẫn tới 4 bản vá.
+Validation không chỉ đo accuracy — nó **chỉ ra lỗi tool cụ thể**, dẫn tới 4 bản vá (thêm #5–#6 từ PEDV: quy tắc stop đối xứng với #4 và chẩn đoán lệch khung).
 Điểm mấu chốt (phải nhấn trong paper): **mọi fix đều generic (kích hoạt bởi tính chất
 gene / annotation của REF, không hard-code tên gene/virus) và leakage-free (chỉ dùng
 reference alignment, KHÔNG bao giờ dùng truth annotation)** — nên không phải "chỉnh cho
@@ -14,6 +14,8 @@ khớp đáp án", và tự tổng quát sang virus/ref khác.
 | 2 | **ORF1a** | **Đọc lố qua stop đầu tiên**: lift bám ref dài hơn, chạy quá stop thật của query → CDS chứa stop nội bộ | Trim đuôi về **stop in-frame đầu tiên** (khi start đã ATG) | `delta_end +15/+66 → 0`; **~40 record ORF1a coord-only → exact** |
 | 3 | **validator** | `validate_cds_boundaries` không quét **stop nội bộ** → cho qua ORF vô lý | Thêm cờ `has_internal_stop`; `valid=False` nếu có stop giữa | Chặn ORF sai; hỗ trợ fix #2 |
 | 4 | **ORF1b** (frameshift) | Ép **tìm ATG cho gene không có start** (−1 PRF) → tóm ATG bừa, start lệch ~100bp, status `invalid_boundaries` | Nếu **ref CDS không bắt đầu bằng ATG** (partial/frameshift) → **bỏ start-rescue**, giữ start từ HSP, status `ok_no_start_codon` | start lệch `~100bp → ±3–12bp`, IoU `~0.98 → 0.997`, status sạch; **coord-only đúng bản chất (không ép exact)** |
+| 5 | **ref không có stop** (partial CDS) | Đối xứng với #4: nếu ref CDS **không kết thúc bằng stop codon**, tool vẫn ép record phải có stop → `invalid_boundaries` oan | Nếu **ref CDS không kết thúc bằng stop** (`ref_ends_with_stop`) → **bỏ stop-rescue và +3**, giữ end từ HSP; vẫn bắt ATG (nếu ref có), in-frame, không stop nội bộ; status `ok_no_stop_codon` | Không còn cờ oan cho gene partial ở ref; gene có stop ở ref không đổi gì |
+| 6 | **ORF1a PEDV** (ON075821.1, OM393722.1) | Không phải lỗi tool: record có **indel lệch khung** ngay trước stop ORF1a (duplication 28 nt; chèn 1 nt) → không có stop in-frame gần end của ref. Cờ `invalid_boundaries` là **đúng**, nhưng UI không nói lý do | Ghi `first_stop_end` = nơi stop in-frame đầu tiên từ start (`first_stop_downstream`); Record view báo "stop đầu tiên ở X, cách end kỳ vọng N nt: khả năng lệch khung do indel" | Người dùng thấy ngay nguyên nhân (đột biến/lỗi giải trình tự), không phải tự align |
 
 ## Nguyên tắc thiết kế (cho phần Methods/Discussion)
 

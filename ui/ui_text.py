@@ -622,6 +622,7 @@ UI_TEXT = {
         "status_ok_rescued": "Rescued",
         "status_ok_extrapolated": "Extrapolated",
         "status_ok_no_start_codon": "No start codon",
+        "status_ok_no_stop_codon": "No stop codon",
         "status_ok_gap_filled": "Gap-filled",
         "status_direct": "Direct",
         "status_invalid_boundaries": "Invalid boundary",

@@ -1,4 +1,4 @@
-"""Alias manager and Data crawler for the web UI (ui/alias_manager_page.py,
+"""Alias manager and Sequence crawler for the web UI (ui/alias_manager_page.py,
 ui/data_crawler_page.py, without Streamlit)."""
 from __future__ import annotations
 
@@ -367,7 +367,7 @@ def raw_config(virus: str) -> Path:
     return _config_path(_entry(virus))
 
 
-# ── data crawler ─────────────────────────────────────────────────────────
+# ── sequence crawler ─────────────────────────────────────────────────────────
 
 def crawler_viruses() -> List[Dict[str, str]]:
     out = []

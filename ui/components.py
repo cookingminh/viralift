@@ -24,6 +24,7 @@ UI_STATUS_TONE = {
     "ok_rescued": "info",
     "ok_extrapolated": "info",
     "ok_no_start_codon": "info",
+    "ok_no_stop_codon": "info",
     "ok_gap_filled": "info",
     "not_in_reference": "neutral",
     "not_in_sequence": "neutral",  # display-only, see app/src/lifting/gene_presence.py

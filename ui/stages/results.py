@@ -1425,7 +1425,7 @@ def _render_export_view(
 
         # ok_no_start_codon is a pass: given only when the reference gene itself
         # has no ATG (a -1 frameshift product such as PRRSV ORF1b).
-        accepted_statuses = {"ok", "direct", "ok_no_start_codon"}
+        accepted_statuses = {"ok", "direct", "ok_no_start_codon", "ok_no_stop_codon"}
         if include_rescued:
             accepted_statuses.add("ok_rescued")
         if include_extrapolated:

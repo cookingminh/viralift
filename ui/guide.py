@@ -331,6 +331,10 @@ STATUS_GUIDE = {
         "The reference gene itself has no ATG start, e.g. a ribosomal-frameshift product such as "
         "PRRSV ORF1b, so the start follows the alignment."
     ),
+    "ok_no_stop_codon": (
+        "The reference gene itself ends without a stop codon (a partial CDS), so the end follows "
+        "the alignment."
+    ),
     "ok_gap_filled": (
         "No usable hit, but the reference places this peptide directly between two neighbours that "
         "did lift, so it fills the gap between them."
