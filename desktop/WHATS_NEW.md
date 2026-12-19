@@ -1,8 +1,4 @@
-- Variants vs reference: each gene's protein is compared with its reference gene (substitutions, insertions, deletions, early stops, frameshifts), with a protein track in the gene panel and a variants TSV export
-- Frameshifts and early stops are marked fs / stop in the Records × genes table, with a filter to show only those records
-- A gene whose reference has no stop codon is no longer flagged for a missing stop; a missing stop now says where the frame does stop
-- Gene panel redesigned: key facts on the left, Placement · Variants · Sequence tabs on the right
-- Reference choice shown in one line per record, with a table of every reference on click
-- Results: tidier run summary, references summary on demand, wider record view, larger map labels
-- Setup: query, references and run options side by side, Run button next to the title
-- Data crawler renamed Sequence crawler; saved references take drag and drop; many smaller layout fixes
+- Sequence crawler: an accession list now returns every record you typed, also ones fetched before (each tab has its own "Skip records already fetched" box)
+- When every record was fetched before, "Include them anyway" keeps them all without downloading again
+- Updates: the download is retried up to 3 times, and a failed update says why (DNS, connection, certificate…) and offers "Download manually"
+- The update check at launch waits a few seconds so a network that is still connecting does not fail it; each update attempt is logged in updater.log
