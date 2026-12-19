@@ -446,13 +446,46 @@ def crawl(body: Dict[str, Any], report: Callable) -> Dict[str, Any]:
             fetched = fetch_mod.fetch_from_query(build_query(body), handle, retmax=int(body.get("max_records") or 1000),
                                                  api_key=api_key, quiet=True)
     report(1, 2, f"Downloaded {fetched} records · splitting by virus…")
-    seen = split_mod.load_ledger(LEDGER) if body.get("use_ledger", True) else None
-    summary = split_mod.split_genbank(raw_path, split_mod.load_registry(REGISTRY_PATH), out, seen=seen)
-    if body.get("use_ledger", True):
-        split_mod.append_ledger(LEDGER, summary["new_accessions"])
+    # Skipping records fetched before suits a query run again later (only the
+    # new ones come back). A typed accession list asks for those records, so
+    # it keeps them all unless told otherwise.
+    skip = body.get("use_ledger", body.get("by") != "accessions")
+    result = _split(out, skip)
     report(2, 2, "Done")
-    # an unregistered virus asked for by name: its records are the unmatched ones
-    return crawl_summary(out, summary, (body.get("virus") or "").strip() if body.get("custom") else None)
+    return {**result, **_unmatched_label(body, out, result)}
+
+
+def _split(out: Path, skip_known: bool) -> Dict[str, Any]:
+    """Split ``out/raw_combined.gb`` by virus and record its accessions in the
+    ledger (so a later query run can skip them)."""
+    known = split_mod.load_ledger(LEDGER)
+    summary = split_mod.split_genbank(out / "raw_combined.gb", split_mod.load_registry(REGISTRY_PATH), out,
+                                      seen=known if skip_known else None)
+    added = [a for a in summary["new_accessions"] if a not in known]
+    split_mod.append_ledger(LEDGER, added)
+    result = crawl_summary(out, summary)
+    result["skipped_known"] = bool(skip_known)
+    # kept because the ledger was not used, but fetched in an earlier run
+    result["fetched_before"] = 0 if skip_known else len(summary["new_accessions"]) - len(added)
+    return result
+
+
+def _unmatched_label(body: Dict[str, Any], out: Path, result: Dict[str, Any]) -> Dict[str, Any]:
+    """An unregistered virus asked for by name: its records are the unmatched ones."""
+    label = (body.get("virus") or "").strip() if body.get("custom") else ""
+    if not label:
+        return {}
+    return {"files": [{**f, "label": label} if f["key"] == split_mod.UNMATCHED else f for f in result["files"]]}
+
+
+def resplit(body: Dict[str, Any]) -> Dict[str, Any]:
+    """Split a finished crawl again keeping every record, also those fetched
+    before. Uses the records already downloaded: NCBI is not asked again."""
+    out = Path(body.get("folder") or "").resolve()
+    if CRAWL_DIR.resolve() not in out.parents or not (out / "raw_combined.gb").is_file():
+        raise StepError("That crawl folder is not available any more. Fetch the records again.")
+    result = _split(out, False)
+    return {**result, **_unmatched_label(body, out, result)}
 
 
 def crawl_summary(out: Path, summary: Dict[str, Any], unmatched_label: Optional[str] = None) -> Dict[str, Any]:

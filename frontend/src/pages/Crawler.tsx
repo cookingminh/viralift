@@ -29,6 +29,8 @@ export function Crawler({ go }: { go: (p: string) => void }) {
     accessions: "",
     manual: "",
     use_ledger: true,
+    // a typed accession list asks for those records: keep them by default
+    acc_use_ledger: false,
   });
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);
@@ -63,7 +65,13 @@ export function Crawler({ go }: { go: (p: string) => void }) {
   // "Other virus": not registered yet, so the organism typed below names it.
   const other = form.virus === OTHER;
   const body = useMemo(
-    () => ({ ...form, virus: form.virus === OTHER ? form.organism.trim() : form.virus, custom: form.virus === OTHER, manual: editing ? form.manual : "" }),
+    () => ({
+      ...form,
+      virus: form.virus === OTHER ? form.organism.trim() : form.virus,
+      custom: form.virus === OTHER,
+      manual: editing ? form.manual : "",
+      use_ledger: form.by === "accessions" ? form.acc_use_ledger : form.use_ledger,
+    }),
     [form, editing],
   );
   const organismRef = useRef<HTMLInputElement>(null);
@@ -104,6 +112,12 @@ export function Crawler({ go }: { go: (p: string) => void }) {
         return;
       }
       setResult(done.result);
+    });
+  // Everything was fetched before: split the same download again keeping all.
+  const includeAnyway = () =>
+    act("resplit", async () => {
+      setError(null);
+      setResult(await api.post("/crawler/resplit", { folder: result.folder, virus: body.virus, custom: body.custom }));
     });
   const send = (path: string) => {
     sessionStorage.setItem("viralift.crawler_file", path);
@@ -247,6 +261,9 @@ export function Crawler({ go }: { go: (p: string) => void }) {
             <div className="fld">
               <label htmlFor="acc">Accessions · one per line, or comma-separated</label>
               <textarea id="acc" className="ta mono" style={{ minHeight: 160 }} value={form.accessions} onChange={(e) => set("accessions", e.target.value)} placeholder={"MN046228.1\nMZ021334.1"} />
+              <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 8 }}>
+                <Check on={form.acc_use_ledger} onChange={(v) => set("acc_use_ledger", v)} label="Skip records already fetched" /> Skip records already fetched
+              </label>
             </div>
           )}
         </section>
@@ -302,9 +319,24 @@ export function Crawler({ go }: { go: (p: string) => void }) {
           {result && (
             <div className="col" style={{ gap: 8, borderTop: "1px solid var(--rule)", paddingTop: 10 }}>
               <span className="s">
-                {fmt(result.new)} new · {fmt(result.dup_in_ledger)} already fetched · {fmt(result.dup_in_batch)} duplicates
+                {result.skipped_known
+                  ? `${fmt(result.new)} new · ${fmt(result.dup_in_ledger)} already fetched`
+                  : `${fmt(result.new)} records${result.fetched_before ? ` · ${fmt(result.fetched_before)} fetched before` : ""}`}
+                {result.dup_in_batch ? ` · ${fmt(result.dup_in_batch)} duplicates` : ""}
               </span>
-              {result.files.length === 0 && <p className="s">No new records this time.</p>}
+              {result.files.length === 0 &&
+                (result.dup_in_ledger ? (
+                  <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    <p className="s" style={{ margin: 0 }}>
+                      All of them were fetched before.
+                    </p>
+                    <button className="btn p sm" disabled={!!busy} onClick={includeAnyway}>
+                      {busy === "resplit" ? <Spinner /> : null} Include them anyway
+                    </button>
+                  </div>
+                ) : (
+                  <p className="s">No records this time.</p>
+                ))}
               {result.files.map((f: any) => (
                 <div key={f.path} className="out-file">
                   <div style={{ minWidth: 0, flex: 1 }}>

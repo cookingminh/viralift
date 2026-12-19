@@ -203,6 +203,8 @@ The `status` column in `manifest.csv` records the fate of each record:
 
 So if you run `retmax 100` today and tomorrow expand to `retmax 300` with the same ledger, the 100 old records are skipped automatically and only the new ones are downloaded.
 
+In the app, skipping is **on by default for a query** and **off by default for an accession list**: a typed list asks for exactly those records, so they all come back even if fetched before (they are still recorded in the ledger). Each tab has its own **Skip records already fetched** box. When a run keeps nothing because every record was fetched before, **Include them anyway** splits the same download again with every record, without asking NCBI again.
+
 > Identification is by version: if GenBank updates a record (`.1` -> `.2`), the new version counts as a new record.
 
 ## Filtering by region and country

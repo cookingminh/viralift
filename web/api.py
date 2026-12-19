@@ -420,6 +420,11 @@ def crawler_crawl(body: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
     return {"job": jobs.start("crawl", lambda report: library.crawl(body, report)).id}
 
 
+@app.post("/api/crawler/resplit")
+def crawler_resplit(body: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
+    return library.resplit(body)
+
+
 @app.get("/api/crawler/file")
 def crawler_file(path: str) -> FileResponse:
     target = library.crawl_file(path)
