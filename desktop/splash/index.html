@@ -45,6 +45,10 @@
       bar.classList.add("fixed");
       bar.querySelector("b").style.width = u.percent + "%";
       hint.textContent = "Downloading ViraLift " + u.version + " · " + u.percent + "%";
+    } else if (u.stage === "retry") {
+      bar.classList.remove("fixed");
+      bar.querySelector("b").style.width = "";
+      hint.textContent = "The download was interrupted. Trying again (" + u.attempt + " of " + u.of + ")…";
     } else if (u.stage === "install") {
       bar.classList.remove("fixed");
       bar.querySelector("b").style.width = "";

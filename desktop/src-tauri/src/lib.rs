@@ -23,6 +23,11 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
+/// The update download is tried this many times, waiting longer between tries.
+const DOWNLOAD_ATTEMPTS: u32 = 3;
+/// The check at launch waits a little, so a network that is still coming up
+/// (Wi-Fi joining, a proxy starting) does not fail it.
+const LAUNCH_CHECK_DELAY: Duration = Duration::from_secs(10);
 
 /// The backend process, kept so it can be stopped on exit and before an update.
 struct Backend(Mutex<Option<Child>>);
@@ -94,6 +99,58 @@ fn resource_root(app: &AppHandle) -> PathBuf {
     }
     // `tauri dev`: desktop/build/ next to src-tauri/
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("build")
+}
+
+/// An error with every cause under it. reqwest's own message is only
+/// "error sending request for url (…)"; the reason (DNS, TLS, a reset
+/// connection) is in its sources.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let part = cause.to_string();
+        if !text.contains(&part) {
+            text.push_str(": ");
+            text.push_str(&part);
+        }
+        source = cause.source();
+    }
+    text
+}
+
+/// The GitHub release page of an installer URL (…/releases/download/vX/file
+/// → …/releases/tag/vX), for downloading it by hand.
+fn release_page(url: &Url) -> String {
+    let text = url.as_str();
+    if let Some((base, rest)) = text.split_once("/releases/download/") {
+        if let Some(tag) = rest.split('/').next() {
+            return format!("{base}/releases/tag/{tag}");
+        }
+    }
+    text.to_string()
+}
+
+fn open_url(url: &str) {
+    let mut command = if cfg!(windows) {
+        let mut c = Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(url);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    let _ = command.spawn();
+}
+
+fn update_log(app: &AppHandle) -> PathBuf {
+    let dir = app.path().app_log_dir().unwrap_or_else(|_| std::env::temp_dir());
+    let _ = fs::create_dir_all(&dir);
+    dir.join("updater.log")
 }
 
 fn log_line(path: &Path, text: &str) {
@@ -278,49 +335,91 @@ fn check_for_update(app: AppHandle, manual: bool) {
                     }
                     // The engine's files are replaced: stop it first.
                     stop_backend(&handle);
-                    let marker = update_marker(&handle);
-                    let (progress, done) = (handle.clone(), handle.clone());
-                    let (v1, v2) = (version.clone(), version.clone());
-                    let mut received: u64 = 0;
-                    let mut shown: i64 = -1;
-                    let result = update
-                        .download_and_install(
-                            move |chunk, total| {
-                                received += chunk as u64;
-                                if let Some(total) = total.filter(|t| *t > 0) {
-                                    let percent = (received.min(total) * 100 / total) as i64;
-                                    if percent != shown {
-                                        shown = percent;
-                                        show_update_progress(&progress, serde_json::json!({ "stage": "download", "percent": percent, "version": v1 }));
+                    let log = update_log(&handle);
+                    log_line(&log, &format!("--- updating {} -> {version} from {}", update.current_version, update.download_url));
+
+                    let mut bytes = None;
+                    let mut last_error = String::new();
+                    for attempt in 1..=DOWNLOAD_ATTEMPTS {
+                        if attempt > 1 {
+                            show_update_progress(&handle, serde_json::json!({ "stage": "retry", "attempt": attempt, "of": DOWNLOAD_ATTEMPTS, "version": version }));
+                            let wait = Duration::from_secs(3 * u64::from(attempt - 1));
+                            let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(wait)).await;
+                        }
+                        let (progress, v1) = (handle.clone(), version.clone());
+                        let mut received: u64 = 0;
+                        let mut shown: i64 = -1;
+                        let downloaded = update
+                            .download(
+                                move |chunk, total| {
+                                    received += chunk as u64;
+                                    if let Some(total) = total.filter(|t| *t > 0) {
+                                        let percent = (received.min(total) * 100 / total) as i64;
+                                        if percent != shown {
+                                            shown = percent;
+                                            show_update_progress(&progress, serde_json::json!({ "stage": "download", "percent": percent, "version": v1 }));
+                                        }
                                     }
-                                }
-                            },
-                            move || {
-                                if let Some(path) = update_marker(&done) {
-                                    if let Some(dir) = path.parent() {
-                                        let _ = fs::create_dir_all(dir);
-                                    }
-                                    let _ = fs::write(path, &v2);
-                                }
-                                show_update_progress(&done, serde_json::json!({ "stage": "install", "version": v2 }));
-                            },
-                        )
-                        .await;
-                    match result {
-                        Ok(()) => handle.restart(),
-                        Err(error) => {
-                            if let Some(path) = marker {
-                                let _ = fs::remove_file(path);
+                                },
+                                || {},
+                            )
+                            .await;
+                        match downloaded {
+                            Ok(data) => {
+                                log_line(&log, &format!("download {attempt}/{DOWNLOAD_ATTEMPTS}: ok, {} bytes", data.len()));
+                                bytes = Some(data);
+                                break;
                             }
-                            handle
-                                .dialog()
-                                .message(format!("The update could not be installed: {error}\n\nViraLift will restart on the current version."))
-                                .title("Update failed")
-                                .kind(MessageDialogKind::Error)
-                                .blocking_show();
-                            handle.restart();
+                            Err(error) => {
+                                last_error = error_chain(&error);
+                                log_line(&log, &format!("download {attempt}/{DOWNLOAD_ATTEMPTS}: {last_error}"));
+                            }
                         }
                     }
+
+                    let marker = update_marker(&handle);
+                    let failed = |message: String, offer_download: bool| {
+                        if let Some(path) = &marker {
+                            let _ = fs::remove_file(path);
+                        }
+                        let dialog = handle.dialog().message(message).title("Update failed").kind(MessageDialogKind::Error);
+                        if offer_download {
+                            let manual = dialog
+                                .buttons(MessageDialogButtons::OkCancelCustom("Download manually".into(), "Close".into()))
+                                .blocking_show();
+                            if manual {
+                                open_url(&release_page(&update.download_url));
+                            }
+                        } else {
+                            dialog.blocking_show();
+                        }
+                        handle.restart();
+                    };
+
+                    let Some(bytes) = bytes else {
+                        failed(
+                            format!(
+                                "ViraLift {version} could not be downloaded ({DOWNLOAD_ATTEMPTS} tries).\n\n{last_error}\n\nDownload the installer from the release page and run it: your alias configs and references are kept. ViraLift restarts on the current version."
+                            ),
+                            true,
+                        );
+                        return;
+                    };
+                    if let Some(path) = &marker {
+                        if let Some(dir) = path.parent() {
+                            let _ = fs::create_dir_all(dir);
+                        }
+                        let _ = fs::write(path, &version);
+                    }
+                    show_update_progress(&handle, serde_json::json!({ "stage": "install", "version": version }));
+                    if let Err(error) = update.install(&bytes) {
+                        let reason = error_chain(&error);
+                        log_line(&log, &format!("install: {reason}"));
+                        failed(format!("The update could not be installed: {reason}\n\nViraLift will restart on the current version."), false);
+                        return;
+                    }
+                    log_line(&log, "install: ok");
+                    handle.restart();
                 });
             });
     });
@@ -423,6 +522,7 @@ pub fn run() {
                             }
                             let _ = window.navigate(parsed);
                         }
+                        std::thread::sleep(LAUNCH_CHECK_DELAY);
                         check_for_update(handle.clone(), false);
                     }
                     Err(message) => {
@@ -453,5 +553,26 @@ mod tests {
         assert_eq!(plain_notes(body), "What's new\n• Setup in three columns\n• Faster");
         assert_eq!(plain_notes("What's new\n• One"), "What's new\n• One");
         assert_eq!(plain_notes("### Download\n\n| a |"), "");
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    #[test]
+    fn release_page_from_installer_url() {
+        let url = Url::parse("https://github.com/cookingminh/viralift/releases/download/v0.4.6/ViraLift_0.4.6_x64-setup.exe").unwrap();
+        assert_eq!(release_page(&url), "https://github.com/cookingminh/viralift/releases/tag/v0.4.6");
+        let other = Url::parse("https://example.org/file.exe").unwrap();
+        assert_eq!(release_page(&other), "https://example.org/file.exe");
+    }
+
+    #[test]
+    fn error_chain_keeps_the_cause() {
+        let inner = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "connection reset by peer");
+        let outer = std::io::Error::new(std::io::ErrorKind::Other, inner);
+        // io::Error with a custom inner error displays the inner message itself
+        assert!(error_chain(&outer).contains("connection reset by peer"));
     }
 }
